@@ -82,6 +82,7 @@ public class MarketplaceSkuController {
 
         var connection = workspace.findConnection(tenantId, connectionId);
         if ("SHOPIFY".equalsIgnoreCase(connection.channel())) {
+            model.addAttribute("skuUpdateTimezone",workspace.connectionTimezone(tenantId,connectionId));
             boolean administrator=authentication!=null&&authentication.getAuthorities().stream()
                 .anyMatch(a->"ROLE_PLATFORM_ADMIN".equals(a.getAuthority()))
                 &&workspace.isCurrentPlatformAdmin(authentication.getName());

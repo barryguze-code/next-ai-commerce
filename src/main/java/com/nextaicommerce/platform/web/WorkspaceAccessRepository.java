@@ -21,6 +21,11 @@ public class WorkspaceAccessRepository {
             LEFT JOIN effective_account_memberships m ON u.id = m.user_id AND m.tenant_id=?
             WHERE m.user_id IS NOT NULL OR (u.status='ACTIVE' AND EXISTS(SELECT 1 FROM platform_administrators p WHERE p.user_id=u.id AND p.active))
             """;
+    @Transactional(readOnly=true)
+    public String connectionTimezone(UUID tenant,UUID store){
+        setTenant(tenant);String zone=jdbc.queryForObject("SELECT reporting_timezone FROM marketplace_connections WHERE tenant_id=? AND id=?",String.class,tenant,store);
+        try{return ZoneId.of(zone).getId();}catch(RuntimeException unknown){return "UTC";}
+    }
     public record AccountView(UUID id, String name, String initials, String slug, String status, int users, int connections, boolean hasLogo) {}
     public record AccountOption(UUID id, String name, String initials, String logoUrl, List<ConnectionView> stores) {}
     public record ConnectionView(UUID id, UUID tenantId, String tenantName, String name, String channel,
