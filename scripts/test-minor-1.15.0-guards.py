@@ -3,6 +3,13 @@ from pathlib import Path
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('release',Path(__file__).with_name('release-minor-1.15.0.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class Guards(unittest.TestCase):
+ def test_pending_only_validation_preserves_applied_checksum_checks(self):
+  source=Path(__file__).with_name('ApplyMinorReleaseMigrations.java').read_text()
+  self.assertIn('.ignoreMigrationPatterns("*:pending")',source)
+  self.assertNotIn('*:missing',source);self.assertNotIn('*:future',source)
+  self.assertIn('.target("162")',source)
+  self.assertIn('rangeClosed(147,162)',source)
+  self.assertLess(source.index('flyway.validate()'),source.index('flyway.migrate()'))
  def test_existing_credential_and_policy_changes_are_detected(self):
   a={'DB_PASSWORD':'private-a','AMAZON_WRITE_ENABLED':'true','APP_BUILD_VERSION':'1.14.37'}
   b=dict(a,APP_BUILD_VERSION='1.15.0');self.assertEqual(m.policy(a),m.policy(b))
