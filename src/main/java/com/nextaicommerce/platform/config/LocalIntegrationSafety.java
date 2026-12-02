@@ -47,7 +47,7 @@ public class LocalIntegrationSafety {
         if(!"POST".equals(method))return false;
         if(host.equals("api.amazon.com")&&path.equals("/auth/o2/token"))return true;
         if(host.matches("sellingpartnerapi-(na|eu|fe)[.]amazon[.]com"))return path.equals("/reports/2021-06-30/reports")
-            ||path.matches("/products/fees/v0/listings/[^/]+/feesEstimate")||path.equals("/products/fees/v0/feesEstimate")
+            ||path.matches("/products/fees/v0/listings/[^/]+/feesEstimate")||path.matches("/products/fees/v0/items/B[0-9A-Z]{9}/feesEstimate")||path.equals("/products/fees/v0/feesEstimate")
             ||path.equals("/tokens/2021-03-01/restrictedDataToken")||path.equals("/batches/products/pricing/v0/itemOffers")||path.equals("/mfn/v0/eligibleShippingServices");
         if(host.endsWith(".myshopify.com")){
             if(path.equals("/admin/oauth/access_token"))return true;

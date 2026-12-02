@@ -22,15 +22,19 @@ public class BuyShippingService {
     private final ShippingPreferences preferences;
     private final CarrierLabelComposer labelComposer;
 
-    public BuyShippingService(BuyShippingRepository repository,AmazonMerchantFulfillmentClient amazon,ObjectMapper json,ShippingLabelCrypto crypto,ShippingPreferences preferences,CarrierLabelComposer labelComposer){
+    public BuyShippingService(BuyShippingRepository repository,AmazonMerchantFulfillmentClient amazon,ObjectMapper json,ShippingLabelCrypto crypto,ShippingPreferences preferences,CarrierLabelComposer labelComposer,com.nextaicommerce.platform.config.LocalIntegrationSafety safety){
         this.repository=repository;this.amazon=amazon;this.json=json;this.crypto=crypto;
-        this.preferences=preferences;this.labelComposer=labelComposer;
+        this.preferences=preferences;this.labelComposer=labelComposer;this.localSafety=java.util.Objects.requireNonNull(safety);
     }
 
+    private final com.nextaicommerce.platform.config.LocalIntegrationSafety localSafety;
     public record Context(BuyShippingRepository.StoreSettings settings,BuyShippingRepository.OrderInfo order,
             List<BuyShippingRepository.OrderItem> items,List<BuyShippingRepository.Address> addresses,
             List<BuyShippingRepository.PackageProfile> profiles,BuyShippingRepository.PackageProfile suggestedPackage,
-            List<BuyShippingRepository.ShipmentView> shipments,Map<String,Integer> committedQuantities){}
+            List<BuyShippingRepository.ShipmentView> shipments,Map<String,Integer> committedQuantities,BuyShippingRepository.OrderPackedWeight orderPackedWeight){
+        public Context(BuyShippingRepository.StoreSettings settings,BuyShippingRepository.OrderInfo order,List<BuyShippingRepository.OrderItem> items,List<BuyShippingRepository.Address> addresses,List<BuyShippingRepository.PackageProfile> profiles,BuyShippingRepository.PackageProfile suggestedPackage,List<BuyShippingRepository.ShipmentView> shipments,Map<String,Integer> committedQuantities){this(settings,order,items,addresses,profiles,suggestedPackage,shipments,committedQuantities,null);}
+        public List<FedExPackaging.Option> getPackagingOptions(){return FedExPackaging.OPTIONS;}
+    }
     public record ItemQuantity(String orderItemId,int quantity){}
     public record PackageInput(UUID profileId,String name,String containerCode,BigDecimal length,BigDecimal width,
             BigDecimal height,String dimensionUnit,BigDecimal weight,String weightUnit,String preferredCarrier,
@@ -44,7 +48,7 @@ public class BuyShippingService {
         var order=repository.order(tenantId,connectionId,orderId);if(order==null)throw new IllegalArgumentException("Order was not found in this Amazon store.");
         return new Context(settings,order,repository.items(tenantId,connectionId,orderId),repository.addresses(tenantId,connectionId),
             repository.profiles(tenantId,connectionId),repository.defaultProfile(tenantId,connectionId,orderId),repository.shipments(tenantId,connectionId,orderId),
-            repository.committedQuantities(tenantId,connectionId,orderId));
+            repository.committedQuantities(tenantId,connectionId,orderId),repository.orderPackedWeight(tenantId,connectionId,orderId));
     }
 
     public BuyShippingRepository.Address saveAddress(UUID tenantId,UUID connectionId,BuyShippingRepository.Address input){
@@ -53,15 +57,15 @@ public class BuyShippingService {
 
     @org.springframework.transaction.annotation.Transactional
     public UUID savePackage(UUID tenant,UUID store,String order,PackageInput box){
-        var context=context(tenant,store,order);ensureEligible(context.order());
+        var context=context(tenant,store,order);ensureEligible(context.order());box=BuyShippingPackages.resolve(box,context.profiles());
         Map<String,Integer> remaining=new HashMap<>();
         for(var item:context.items()){int quantity=Math.max(0,item.remaining()-context.committedQuantities().getOrDefault(item.orderItemId(),0));if(quantity>0)remaining.put(item.orderItemId(),quantity);}
         Map<String,Integer> used=new HashMap<>();validatePackage(box,remaining,used);
         if(!used.equals(remaining))throw new IllegalArgumentException("Save one package containing all remaining order items to make this order package-ready.");
-        var profile=new BuyShippingRepository.PackageProfile(null,box.name()==null||box.name().isBlank()?"Order package":box.name(),box.containerCode(),box.length(),box.width(),box.height(),dimensionUnit(box.dimensionUnit()),box.weight(),weightUnit(box.weightUnit()),box.preferredCarrier(),temperature(box.temperatureClass()));
+        var profile=new BuyShippingRepository.PackageProfile(box.profileId(),box.name()==null||box.name().isBlank()?"Order package":box.name(),box.containerCode(),box.length(),box.width(),box.height(),dimensionUnit(box.dimensionUnit()),box.weight(),weightUnit(box.weightUnit()),box.preferredCarrier(),temperature(box.temperatureClass()));
         UUID id=repository.saveProfile(tenant,store,profile,box.saveForItems()?context.items().stream().map(BuyShippingRepository.OrderItem::sellerSku).toList():List.of());
         String composition=remaining.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e->e.getKey()+":"+e.getValue()).collect(java.util.stream.Collectors.joining("|"));
-        repository.readyPackage(tenant,store,order,id,composition);return id;
+        repository.readyPackage(tenant,store,order,id,composition,box.weight(),weightUnit(box.weightUnit()));return id;
     }
 
     public QuoteResult quote(UUID tenantId,UUID connectionId,String orderId,QuoteInput input,String actor){
@@ -72,13 +76,14 @@ public class BuyShippingService {
             .orElseThrow(()->new IllegalArgumentException("Choose a saved ship-from address."));
         if(input.packages()==null||input.packages().isEmpty())throw new IllegalArgumentException("Add at least one package.");
         if(input.packages().size()>20)throw new IllegalArgumentException("Use 20 packages or fewer in one purchase group.");
+        var boxes=input.packages().stream().map(box->BuyShippingPackages.resolve(box,context.profiles())).toList();
         Map<String,Integer> committed=repository.committedQuantities(tenantId,connectionId,orderId);
         Map<String,Integer> remaining=new HashMap<>();for(var item:context.items())remaining.put(item.orderItemId(),Math.max(0,item.remaining()-committed.getOrDefault(item.orderItemId(),0)));
         Map<String,Integer> used=new HashMap<>();
-        for(PackageInput box:input.packages())validatePackage(box,remaining,used);
+        for(PackageInput box:boxes)validatePackage(box,remaining,used);
         List<PackageQuote> results=new ArrayList<>();
         int sequence=0;
-        for(PackageInput box:input.packages()){
+        for(PackageInput box:boxes){
             sequence++;
             UUID profileId=box.profileId();
             if(profileId!=null&&context.profiles().stream().noneMatch(profile->profile.id().equals(box.profileId())))
@@ -116,11 +121,12 @@ public class BuyShippingService {
     }
 
     public void queuePurchase(UUID tenantId,UUID connectionId,String orderId,UUID shipmentId,UUID offerId,String actor){
+        localSafety.requireBusinessWrite();
         if(!crypto.configured())throw new IllegalStateException("Label encryption is not configured. Set APP_CREDENTIAL_ENCRYPTION_KEY before enabling purchases.");
         ensureEligible(context(tenantId,connectionId,orderId).order());
         repository.queuePurchase(tenantId,connectionId,orderId,shipmentId,offerId,actor);
     }
-    public void queueRefund(UUID tenantId,UUID connectionId,UUID shipmentId,String actor){repository.queueRefund(tenantId,connectionId,shipmentId,actor);}
+    public void queueRefund(UUID tenantId,UUID connectionId,UUID shipmentId,String actor){localSafety.requireBusinessWrite();repository.queueRefund(tenantId,connectionId,shipmentId,actor);}
     public List<BuyShippingRepository.ShipmentView> status(UUID tenantId,UUID connectionId,String orderId){return repository.shipments(tenantId,connectionId,orderId);}
     public byte[] label(UUID tenantId,UUID connectionId,UUID shipmentId,ShippingLabelCrypto crypto){
         var artifact=repository.artifact(tenantId,connectionId,shipmentId,"CARRIER_LABEL");if(artifact==null)throw new IllegalArgumentException("The original carrier label is not available yet.");

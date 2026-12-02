@@ -80,7 +80,7 @@ public class CollaborationBoardController {
         // Account/store IDs and display names are not linked-record access grants.
         var choices=options(parent,auth);Set<UUID> visibleAccounts=new HashSet<>(),visibleStores=new HashSet<>();
         choices.forEach(a->{visibleAccounts.add(a.id());a.stores().forEach(s->visibleStores.add(s.id()));});
-        var safe=result.cards().stream().map(c->new CollaborationBoardRepository.Card(c.id(),c.title(),c.state(),c.position(),visibleAccounts.contains(c.accountId())?c.accountId():null,visibleStores.contains(c.storeId())?c.storeId():null,c.dueDate(),c.timeZone(),c.closedAt(),c.assignees(),(c.accountId()!=null&&!visibleAccounts.contains(c.accountId()))||(c.storeId()!=null&&!visibleStores.contains(c.storeId())))).toList();
+        var safe=result.cards().stream().map(c->new CollaborationBoardRepository.Card(c.id(),c.title(),c.state(),c.position(),visibleAccounts.contains(c.accountId())?c.accountId():null,visibleStores.contains(c.storeId())?c.storeId():null,c.dueDate(),c.timeZone(),c.closedAt(),c.assignees(),(c.accountId()!=null&&!visibleAccounts.contains(c.accountId()))||(c.storeId()!=null&&!visibleStores.contains(c.storeId())),c.closeReason())).toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new CollaborationBoardRepository.Page(safe,result.more(),result.revision(),result.asOf(),result.groups()));
     }
     @PostMapping("/app/collaboration/board/tasks") @ResponseBody
@@ -91,7 +91,7 @@ public class CollaborationBoardController {
     @PostMapping("/app/collaboration/board/tasks/{id}/position") @ResponseBody
     Object move(@PathVariable UUID id,@RequestParam UUID parent,@RequestParam int position,@RequestParam long revision,Authentication auth){return queue.move(parent,id,auth.getName(),position,revision);}
     @PostMapping("/app/collaboration/board/tasks/{id}/state") @ResponseBody
-    Object state(@PathVariable UUID id,@RequestParam UUID parent,@RequestParam String state,@RequestParam long revision,Authentication auth){return queue.state(parent,id,auth.getName(),state,revision);}
+    Object state(@PathVariable UUID id,@RequestParam UUID parent,@RequestParam String state,@RequestParam long revision,@RequestParam(required=false) String closeReason,@RequestParam(required=false) String closeNote,Authentication auth){return queue.state(parent,id,auth.getName(),state,revision,closeReason,closeNote);}
     @PostMapping("/app/collaboration/board/tasks/{id}/assignees") @ResponseBody
     Object assign(@PathVariable UUID id,@RequestParam UUID parent,@RequestParam(required=false) Set<UUID> people,Authentication auth){queue.assign(parent,id,auth.getName(),people==null?Set.of():people,false);return Map.of("saved",true);}
     @GetMapping("/app/collaboration/board/tasks/{id}/assignees") @ResponseBody

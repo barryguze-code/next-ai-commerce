@@ -12,7 +12,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Repository
 public class GlobalProductDiscussionRepository {
  public record Review(UUID id,String subjectType,String subjectKey,String subjectLabel,String title,String status,
-   String requester,String participants,Instant createdAt,Instant updatedAt,long messageCount,String parentUrl){}
+   String requester,String participants,Instant createdAt,Instant updatedAt,long messageCount,String parentUrl,String closeReason){public Review(UUID id,String subjectType,String subjectKey,String subjectLabel,String title,String status,String requester,String participants,Instant createdAt,Instant updatedAt,long messageCount,String parentUrl){this(id,subjectType,subjectKey,subjectLabel,title,status,requester,participants,createdAt,updatedAt,messageCount,parentUrl,null);}}
  public record Conversation(Review review,List<CollaborationRepository.Message> messages,String messageType,List<UUID> unreadMentionMessageIds){}
  private final JdbcTemplate jdbc;
  public GlobalProductDiscussionRepository(JdbcTemplate jdbc){this.jdbc=jdbc;}
@@ -23,14 +23,14 @@ public class GlobalProductDiscussionRepository {
   if(ids.size()!=1)throw new ResponseStatusException(HttpStatus.FORBIDDEN);return ids.getFirst();
  }
  private static final String VIEW="""
-  SELECT d.id,d.global_product_id,g.canonical_name,d.title,d.status,coalesce(u.display_name,u.email) requester,d.created_at,d.updated_at,
+  SELECT d.id,d.close_reason,d.global_product_id,g.canonical_name,d.title,d.status,coalesce(u.display_name,u.email) requester,d.created_at,d.updated_at,
    (SELECT count(*) FROM platform_product_discussion_messages m WHERE m.discussion_id=d.id) message_count,
    coalesce((SELECT string_agg(DISTINCT coalesce(a.display_name,a.email),', ') FROM platform_product_discussion_messages m
      JOIN app_users a ON a.id=m.author_id WHERE m.discussion_id=d.id),coalesce(u.display_name,u.email)) participants
   FROM platform_product_discussions d JOIN global_catalog_products g ON g.id=d.global_product_id JOIN app_users u ON u.id=d.created_by
   """;
  private static Review review(java.sql.ResultSet rs,int row)throws java.sql.SQLException{
-  return new Review(rs.getObject("id",UUID.class),"GLOBAL_PRODUCT",rs.getString("global_product_id"),rs.getString("canonical_name"),rs.getString("title"),rs.getString("status"),rs.getString("requester"),rs.getString("participants"),rs.getTimestamp("created_at").toInstant(),rs.getTimestamp("updated_at").toInstant(),rs.getLong("message_count"),"/app/platform/catalog");
+  return new Review(rs.getObject("id",UUID.class),"GLOBAL_PRODUCT",rs.getString("global_product_id"),rs.getString("canonical_name"),rs.getString("title"),rs.getString("status"),rs.getString("requester"),rs.getString("participants"),rs.getTimestamp("created_at").toInstant(),rs.getTimestamp("updated_at").toInstant(),rs.getLong("message_count"),"/app/platform/catalog",rs.getString("close_reason"));
  }
  private Review required(UUID id){return required(id,false);}
  private Review required(UUID id,boolean lock){var rows=jdbc.query(VIEW+" WHERE d.id=?"+(lock?" FOR UPDATE OF d":""),GlobalProductDiscussionRepository::review,id);if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);return rows.getFirst();}
@@ -68,10 +68,13 @@ public class GlobalProductDiscussionRepository {
   UUID id=jdbc.queryForObject("INSERT INTO platform_product_discussions(global_product_id,title,created_by) VALUES(?,?,?) RETURNING id",UUID.class,product,title,actor);message(id,actor,text,files);return id;
  }
  @Transactional public UUID reply(String email,UUID id,String text,String status,List<CollaborationRepository.AttachmentUpload> files){
-  UUID actor=context(email);var row=required(id,true);if(!row.status().equals("ACTIVE"))throw new IllegalArgumentException("Reopen this discussion before replying.");
+  return reply(email,id,text,status,files,null);
+ }
+ @Transactional public UUID reply(String email,UUID id,String text,String status,List<CollaborationRepository.AttachmentUpload> files,String closeReason){
+  UUID actor=context(email);var row=required(id,true);String reason="CLOSED".equals(status)?CollaborationCloseReason.normalize(closeReason,false):null;if(!row.status().equals("ACTIVE"))throw new IllegalArgumentException("Reopen this discussion before replying.");
   if(status!=null&&!status.equals("CLOSED"))throw new IllegalArgumentException("Choose a supported discussion action.");
   if((text!=null&&!text.isBlank())||!files.isEmpty())message(id,actor,text,files);else if(status==null)throw new IllegalArgumentException("Write a message or attach a file.");
-  if("CLOSED".equals(status))jdbc.update("UPDATE platform_product_discussions SET status='CLOSED',closed_by=?,closed_at=now(),updated_at=now() WHERE id=?",actor,id);else jdbc.update("UPDATE platform_product_discussions SET updated_at=now() WHERE id=?",id);return id;
+  if("CLOSED".equals(status)){message(id,actor,"Task closed · "+CollaborationCloseReason.label(reason)+" by "+email+".",List.of());jdbc.update("UPDATE platform_product_discussions SET status='CLOSED',close_reason=?,closed_by=?,closed_at=now(),updated_at=now() WHERE id=?",reason,actor,id);}else jdbc.update("UPDATE platform_product_discussions SET updated_at=now() WHERE id=?",id);return id;
  }
- @Transactional public UUID reopen(String email,UUID id){context(email);required(id,true);jdbc.update("UPDATE platform_product_discussions SET status='ACTIVE',closed_by=NULL,closed_at=NULL,updated_at=now() WHERE id=?",id);return id;}
+ @Transactional public UUID reopen(String email,UUID id){context(email);required(id,true);jdbc.update("UPDATE platform_product_discussions SET status='ACTIVE',close_reason=NULL,closed_by=NULL,closed_at=NULL,updated_at=now() WHERE id=?",id);return id;}
 }

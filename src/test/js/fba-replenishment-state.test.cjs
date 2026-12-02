@@ -26,3 +26,12 @@ test('missing or invalid daily demand cannot label fresh stock Healthy, while kn
  for(const daily of [null,undefined,NaN,Infinity,-1])assert.equal(p.stockLevel({...row,recommendation:{...row.recommendation,daily}},now).label,'Needs review');
  const zero=p.stockLevel({...row,recommendation:{...row.recommendation,daily:0,recommended:0}},now);assert.equal(zero.tone,'unknown');assert.equal(zero.label,'Demand needs review','Known zero demand is distinct from missing demand');assert.equal(zero.days,null);const empty={...row,amazon:{...row.amazon,available:0},recommendation:{...row.recommendation,daily:0,recommended:0}};assert.equal(p.stockLevel(empty,now).label,'Out of stock');assert.equal(p.stockLevel({...empty,amazon:{...empty.amazon,shipped:4}},now).label,'Backorder');
 });
+
+test('no recorded sales uses explicit all-history evidence, including stocked SKUs, without changing quantities',()=>{
+ const {cohort}=require('../../main/resources/static/js/fba-replenishment-state.js');
+ const rows=[{sku:'stocked',amazon:{available:50}},{sku:'old-sale',demand:{units90:0}},{sku:'unknown'}];
+ const history={'stocked':{state:'NO_RECORDED_SALES'},'old-sale':{state:'RECORDED_SALES'}};
+ const before=JSON.stringify(rows);
+ assert.deepEqual(cohort(rows,history,'NO_RECORDED_SALES').map(r=>r.sku),['stocked']);
+ assert.deepEqual(cohort(rows,history,'UNKNOWN').map(r=>r.sku),['unknown']);assert.equal(JSON.stringify(rows),before);
+});

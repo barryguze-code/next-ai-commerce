@@ -142,6 +142,16 @@ public class CollaborationTaskQueueRepository {
 
     @Transactional
     public Position state(UUID tenant,UUID review,String email,String state,long expectedRevision) {
+        return state(tenant,review,email,state,expectedRevision,null);
+    }
+    @Transactional
+    public Position state(UUID tenant,UUID review,String email,String state,long expectedRevision,String closeReason){
+        return state(tenant,review,email,state,expectedRevision,closeReason,null);
+    }
+    @Transactional
+    public Position state(UUID tenant,UUID review,String email,String state,long expectedRevision,String closeReason,String closeNote){
+        if(closeNote!=null&&closeNote.length()>4000)throw new IllegalArgumentException("Keep notes under 4,000 characters.");
+        String reason="DONE".equals(state)?CollaborationCloseReason.normalize(closeReason,false):null;
         if(!Set.of("OPEN","IN_PROGRESS","DONE").contains(state))throw new IllegalArgumentException("Choose Open, In progress or Done.");
         UUID user=actor(tenant,email);long revision=lock(tenant);
         Position current=visible(tenant,review,user,revision);
@@ -150,7 +160,7 @@ public class CollaborationTaskQueueRepository {
         queueMutation(true);
         Integer position=current.position();
         if("DONE".equals(state)) {
-            jdbc.update("UPDATE collaboration_tasks SET state='DONE',queue_position=NULL,closed_at=now(),updated_at=now() WHERE parent_id=? AND id=?",tenant,review);
+            jdbc.update("UPDATE collaboration_tasks SET state='DONE',close_reason=?,queue_position=NULL,closed_at=now(),updated_at=now() WHERE parent_id=? AND id=?",reason,tenant,review);
             jdbc.update("UPDATE collaboration_tasks SET queue_position=queue_position-1 WHERE parent_id=? AND queue_position>?",tenant,position);
             position=null;
         } else {
@@ -158,9 +168,9 @@ public class CollaborationTaskQueueRepository {
                 jdbc.update("UPDATE collaboration_tasks SET queue_position=queue_position+1 WHERE parent_id=? AND queue_position IS NOT NULL",tenant);
                 position=1;
             }
-            jdbc.update("UPDATE collaboration_tasks SET state=?,queue_position=?,closed_at=NULL,updated_at=now() WHERE parent_id=? AND id=?",state,position,tenant,review);
+            jdbc.update("UPDATE collaboration_tasks SET state=?,queue_position=?,close_reason=NULL,closed_at=NULL,updated_at=now() WHERE parent_id=? AND id=?",state,position,tenant,review);
         }
-        revision=changed(tenant,review,user,"STATE","{\"from\":\""+current.state()+"\",\"to\":\""+state+"\"}");
+        revision=changed(tenant,review,user,"STATE",new tools.jackson.databind.ObjectMapper().writeValueAsString(java.util.Map.of("from",current.state(),"to",state,"closeReason",reason==null?"":reason,"note",closeNote==null?"":closeNote)));
         queueMutation(false);
         if("DONE".equals(state))notify(tenant,review,email,new LinkedHashSet<>(jdbc.queryForList(
             "SELECT user_id FROM collaboration_task_participants WHERE parent_id=? AND task_id=?",UUID.class,tenant,review)),"COMPLETED");

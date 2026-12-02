@@ -213,10 +213,11 @@
                     const accepted=!closed||await window.NextAiConfirm({title:'Reopen conversation?',
                         message:'Update this conversation’s status. Notifications follow the existing account settings.',accept:'Reopen'});
                     if(!accepted){const trigger=article.querySelector('.table-action-trigger');(trigger||article).focus({preventScroll:true});return;}
+                    let closure=null;if(!closed){try{closure=await window.NextAiCloseTask(c.key.type==='REVIEW'?'/app/collaboration/personal/context/'+c.key.id+'/reviews/'+c.key.id+'/close-reasons':null);}catch{status.textContent='Close reasons could not be loaded.';return;}if(!closure)return;}
                     busy=true;
                     try {
                         const body=new URLSearchParams(new FormData(document.querySelector('#personal-form')));
-                        body.set('id',c.key.id);body.set('type',c.key.type);body.set('close',String(!closed));
+                        body.set('id',c.key.id);body.set('type',c.key.type);body.set('close',String(!closed));if(closure){body.set('closeReason',closure.reason);body.set('closeNote',closure.notes);}
                         const response=await fetch('/app/collaboration/personal/state',{method:'POST',body});
                         if(!response.ok) throw Error();
                         await load();document.getElementById(article.id)?.focus();

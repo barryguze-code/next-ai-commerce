@@ -158,8 +158,8 @@ class PersonalCollaborationController {
     }
 
     @PostMapping("/app/collaboration/personal/state") @ResponseBody
-    ResponseEntity<Void> state(@RequestParam String type,@RequestParam UUID id,@RequestParam boolean close,Authentication auth){
-        actions.change(auth.getName(),staff(auth),new PersonalCollaborationQueue.Key(type,id),close);
+    ResponseEntity<Void> state(@RequestParam String type,@RequestParam UUID id,@RequestParam boolean close,@RequestParam(required=false) String closeReason,@RequestParam(required=false) String closeNote,Authentication auth){
+        actions.change(auth.getName(),staff(auth),new PersonalCollaborationQueue.Key(type,id),close,closeReason,closeNote);
         return ResponseEntity.noContent().build();
     }
     @ExceptionHandler({CollaborationTaskQueueRepository.QueueChanged.class,org.springframework.dao.CannotSerializeTransactionException.class})

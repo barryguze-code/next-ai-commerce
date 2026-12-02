@@ -45,6 +45,8 @@
   if(!editing&&stage.dataset.canEdit==='true'){
    actions.push(entry('SKU mapping',stage.dataset.mapping==='MAPPED'?'Review catalogue products and quantities':'Choose catalogue products',stage.dataset.mapping==='MAPPED'?'mapping':'unmapped',()=>{close(false);window.openOrderMapping(stage);}));
    if(stage.dataset.mapping==='MAPPED')actions.push(entry('Adjust inventory','Review mapped stock for this order','inventory',()=>{close(false);window.openOrderInventoryAdjustment(stage);}));
+   const shipping=stage.closest('.order-row')?.querySelector('[data-amazon-buy-shipping]');
+   if(shipping){const action=entry('Amazon Buy Shipping','Compare shipping rates','shipping-truck',()=>{close(false);window.openBuyShipping?.(shipping);});action.dataset.actionKey='shipping-truck';action.dataset.actionImage='/images/platform/optimized32/shipping-truck.png';actions.push(action);}
    const sellerLink=stage.closest('.order-item').querySelector('.order-marketplace-links a')?.href;
    if(stage.dataset.provider==='SHOPIFY'&&stage.dataset.adminUrl){for(const [label,art] of [['Change SKU price','price'],['Set sale price','sale']])actions.push(entry(label,'Open Shopify Admin · platform price updates are disabled',art,()=>{close(false);window.open(stage.dataset.adminUrl,'_blank','noopener,noreferrer');}));}
    else if(sellerLink){actions.push(entry('Change SKU price','Preview and confirm a new listing price','price',()=>{close(false);window.openSkuPricing?.(stage,false);}));actions.push(entry('Set sale price','Choose a discount and sale dates','sale',()=>{close(false);window.openSkuPricing?.(stage,true);}));}

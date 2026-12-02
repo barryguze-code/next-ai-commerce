@@ -1,0 +1,15 @@
+package com.nextaicommerce.platform.skuhunter;
+import org.junit.jupiter.api.Test;
+import java.time.*;import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+class SkuHunterEligibilityTest {
+ final Instant now=Instant.parse("2026-11-26T20:00:00Z");
+ SkuHunterEligibility.Candidate candidate(boolean verified,String excluded){return new SkuHunterEligibility.Candidate(UUID.randomUUID(),UUID.randomUUID(),"Product","NEW-SKU",false,"782045112015","B09SMY9BG6",8,"8 pack","NEW","FBM",verified,null,null,"source",now,"",excluded,"a".repeat(64));}
+ SkuHunterEligibility.Observation observation(String condition,String channel,String state,boolean trusted,Instant at){return new SkuHunterEligibility.Observation("B09SMY9BG6",condition,channel,state,at,trusted);}
+ @Test void onlyFreshExactVerifiedAbsenceAllowsAction(){var c=candidate(true,null);assertTrue(SkuHunterEligibility.verdict(c,List.of(observation("NEW","FBM","NOT_COVERED",true,now)),now).actionable());assertFalse(SkuHunterEligibility.verdict(c,List.of(),now).actionable());assertFalse(SkuHunterEligibility.verdict(candidate(false,null),List.of(observation("NEW","FBM","NOT_COVERED",true,now)),now).actionable());}
+ @Test void activeAsinBlocksAcrossConditionAndChannel(){var v=SkuHunterEligibility.verdict(candidate(true,null),List.of(observation("UNKNOWN","UNKNOWN","ACTIVE",true,now),observation("NEW","FBM","NOT_COVERED",true,now)),now);assertEquals("ALREADY_ACTIVE",v.key());}
+ @Test void untrustedOrUnknownDimensionsCannotBeBypassedByAbsence(){for(var o:List.of(observation("UNKNOWN","UNKNOWN","ACTIVE",false,now),observation("UNKNOWN","FBM","ACTIVE",true,now),observation("NEW","FBM","UNKNOWN",true,now))){assertFalse(SkuHunterEligibility.verdict(candidate(true,null),List.of(o,observation("NEW","FBM","NOT_COVERED",true,now)),now).actionable());}}
+ @Test void staleAndFutureEvidenceFailClosed(){for(var at:List.of(now.minus(Duration.ofDays(7)),now.plusSeconds(1))){assertFalse(SkuHunterEligibility.verdict(candidate(true,null),List.of(observation("NEW","FBM","NOT_COVERED",true,at)),now).actionable());}}
+ @Test void inactiveNeedsReactivationAndExclusionIsPreserved(){assertFalse(SkuHunterEligibility.verdict(candidate(true,null),List.of(observation("NEW","FBM","INACTIVE",true,now)),now).actionable());assertFalse(SkuHunterEligibility.verdict(candidate(true,"Owner reports existing offer"),List.of(observation("NEW","FBM","NOT_COVERED",true,now)),now).actionable());}
+ @Test void artifactNeedsAllIncludedCandidatesEligible(){var c=candidate(true,null);var ready=new SkuHunterEligibility.Item(c,new SkuHunterEligibility.Verdict("ACTIONABLE","Actionable","checked"));var blocked=new SkuHunterEligibility.Item(c,SkuHunterEligibility.review("stale"));assertFalse(SkuHunterEligibility.templateEligible(List.of(),c.artifactSha()));assertTrue(SkuHunterEligibility.templateEligible(List.of(ready),c.artifactSha()));assertFalse(SkuHunterEligibility.templateEligible(List.of(ready,blocked),c.artifactSha()));assertFalse(SkuHunterEligibility.templateEligible(List.of(ready),"b".repeat(64)));}
+}

@@ -35,6 +35,7 @@ public class CatalogController {
     private CollaborationRepository collaboration;
     @Autowired private CatalogReadService reads;
     @Autowired private CatalogPictureService catalogPictures;
+    @Autowired private CatalogEnrichmentService enrichment;
     @Autowired private com.nextaicommerce.platform.web.WorkspaceAccessRepository workspaceAccess;
 
     public CatalogController(CatalogRepository catalog, CatalogImportService imports) {
@@ -88,6 +89,7 @@ public class CatalogController {
         model.addAttribute("physicalAttributes",catalog.physicalAttributes(result.rows().stream().map(CatalogRepository.GlobalProductView::id).toList()));model.addAttribute("products",result.rows());model.addAttribute("globalPage",result);model.addAttribute("query",q);
         model.addAttribute("globalSort",CatalogRepository.globalSort(sort));model.addAttribute("globalDirection",CatalogRepository.catalogDirection(direction));
         model.addAttribute("globalProductImageIds",catalog.globalProductImageIds(result.rows().stream().map(CatalogRepository.GlobalProductView::id).toList()));
+        var enrichmentFacts=new java.util.LinkedHashMap<UUID,List<Map<String,Object>>>();for(var product:result.rows())enrichmentFacts.put(product.id(),enrichment.publicFacts(product.id()));model.addAttribute("enrichmentFacts",enrichmentFacts);
         return "global-catalog";
     }
 

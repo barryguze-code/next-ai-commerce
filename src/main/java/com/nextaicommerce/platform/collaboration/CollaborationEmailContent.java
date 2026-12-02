@@ -6,7 +6,7 @@ final class CollaborationEmailContent {
     static String subject(CollaborationRepository.PendingMention mention) {
         if("ASSIGNED".equals(mention.notificationKind()))return "Task assigned to you · "+mention.subjectLabel();
         return "COMPLETED".equals(mention.notificationKind())
-            ? "Conversation completed · "+mention.subjectLabel()
+            ? "Task closed · "+mention.subjectLabel()
             : mention.authorEmail()+" mentioned you · "+mention.subjectLabel();
     }
 
@@ -21,7 +21,7 @@ final class CollaborationEmailContent {
               <p style="font-size:12px;color:#7b8795">Reply in the platform so the complete history remains attached to the record.</p>
             </div>
             """.formatted(escape(mention.accountName()),escape("ASSIGNED".equals(mention.notificationKind())?"Task assigned by "+mention.authorEmail():"COMPLETED".equals(mention.notificationKind())
-                    ? "Conversation completed by "+mention.authorEmail() : mention.authorEmail()+" mentioned you"),escape(mention.subjectLabel()),
+                    ? "Task closed by "+mention.authorEmail() : mention.authorEmail()+" mentioned you"),escape(mention.subjectLabel()),
                 escape(mention.body()).replace("\n","<br>"),escape(conversationUrl));
     }
 

@@ -11,7 +11,7 @@ class ShippingPreferencesTest {
     @Test void rejectsLetterWithThermalBottomSlip(){assertThatThrownBy(()->new ShippingPreferences.Settings("LETTER",CarrierLabelComposer.Layout.COMBINED_80_20)).isInstanceOf(IllegalArgumentException.class);}
     @Test void rejectsUnsupportedSettings(){assertThatThrownBy(()->new ShippingPreferences.Settings(null,null)).isInstanceOf(IllegalArgumentException.class);}
     @Test void packageMustCoverAllRemainingItemsBeforeQueueSave(){
-        var repository=mock(BuyShippingRepository.class);var service=spy(new BuyShippingService(repository,mock(AmazonMerchantFulfillmentClient.class),new ObjectMapper(),mock(ShippingLabelCrypto.class),mock(ShippingPreferences.class),new CarrierLabelComposer()));
+        var repository=mock(BuyShippingRepository.class);var service=spy(new BuyShippingService(repository,mock(AmazonMerchantFulfillmentClient.class),new ObjectMapper(),mock(ShippingLabelCrypto.class),mock(ShippingPreferences.class),new CarrierLabelComposer(),new com.nextaicommerce.platform.config.LocalIntegrationSafety(false)));
         UUID tenant=UUID.randomUUID(),store=UUID.randomUUID();
         var context=new BuyShippingService.Context(null,new BuyShippingRepository.OrderInfo("ORDER","Unshipped","MFN","US",null,null,null,null),List.of(new BuyShippingRepository.OrderItem("ITEM","SKU","ASIN","Product",2,0)),List.of(),List.of(),null,List.of(),Map.of());
         doReturn(context).when(service).context(tenant,store,"ORDER");

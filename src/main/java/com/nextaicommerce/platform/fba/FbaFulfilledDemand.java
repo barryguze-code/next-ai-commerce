@@ -68,5 +68,20 @@ final class FbaFulfilledDemand {
  FROM cohort i LEFT JOIN fulfilled f ON f.id=i.id ORDER BY i.purchase_date,i.id
  """;
  static Line line(java.sql.ResultSet r)throws java.sql.SQLException{Number units=(Number)r.getObject(3);return new Line(r.getString(1),r.getTimestamp(2).toInstant(),units==null?null:Math.toIntExact(units.longValue()),r.getBoolean(4),r.getBoolean(5));}
+ record History(String state,Instant from,Instant through,long fulfilledUnits){}
+ static Map<String,History> histories(List<String> skus,Evidence evidence){
+  var grouped=new HashMap<String,List<Line>>();evidence.lines().forEach(l->grouped.computeIfAbsent(l.sku(),k->new ArrayList<>()).add(l));
+  Instant first=evidence.lines().stream().map(Line::purchased).min(Comparator.naturalOrder()).orElse(null);
+  var result=new LinkedHashMap<String,History>();
+  for(String sku:skus){var lines=grouped.getOrDefault(sku,List.of());long units=lines.stream().filter(l->l.units()!=null).mapToLong(Line::units).sum();
+   String state=units>0?"RECORDED_SALES":lines.stream().anyMatch(l->l.units()==null)||first==null?"UNKNOWN":"NO_RECORDED_SALES";
+   result.put(sku,new History(state,first,evidence.asOf(),units));
+  }return Map.copyOf(result);
+ }
+ /** All retained imported order evidence, not the forecast's rolling demand window. */
+ Map<String,History> histories(UUID tenant,UUID store,Instant asOf,List<String> skus){
+  var evidence=new Evidence(asOf,jdbc.query(SQL,(r,n)->line(r),tenant,store,java.sql.Timestamp.from(Instant.EPOCH),java.sql.Timestamp.from(asOf),tenant,store,java.sql.Timestamp.from(asOf),java.sql.Timestamp.from(asOf),java.sql.Timestamp.from(asOf)));
+  return histories(skus,evidence);
+ }
  Evidence read(UUID tenant,UUID store,Instant asOf){return new Evidence(asOf,jdbc.query(SQL,(r,n)->line(r),tenant,store,java.sql.Timestamp.from(asOf.minus(Duration.ofDays(450))),java.sql.Timestamp.from(asOf),tenant,store,java.sql.Timestamp.from(asOf),java.sql.Timestamp.from(asOf),java.sql.Timestamp.from(asOf)));}
 }

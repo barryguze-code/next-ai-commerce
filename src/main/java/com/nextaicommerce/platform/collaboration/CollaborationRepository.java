@@ -21,10 +21,11 @@ public class CollaborationRepository {
             String actionKind,String title,String status,String requester,String assigneeName,String assigneeEmail,
             Instant dueAt,Instant createdAt,Instant updatedAt,Instant closedAt,int messageCount,int privateNoteCount,
             String participants,String contextSnapshot,String parentUrl,boolean mentionedMe,
-            java.time.LocalDate dueDate,String dueTimeZone,UUID storeId,int unreadMessageCount) {
+            java.time.LocalDate dueDate,String dueTimeZone,UUID storeId,int unreadMessageCount,String closeReason) {
         public Review(UUID id,String subjectType,String subjectKey,String subjectLabel,String marketplace,String actionKind,String title,String status,String requester,String assigneeName,String assigneeEmail,Instant dueAt,Instant createdAt,Instant updatedAt,Instant closedAt,int messageCount,int privateNoteCount,String participants,String contextSnapshot,String parentUrl,boolean mentionedMe){
-            this(id,subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,status,requester,assigneeName,assigneeEmail,dueAt,createdAt,updatedAt,closedAt,messageCount,privateNoteCount,participants,contextSnapshot,parentUrl,mentionedMe,null,null,null,0);
+            this(id,subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,status,requester,assigneeName,assigneeEmail,dueAt,createdAt,updatedAt,closedAt,messageCount,privateNoteCount,participants,contextSnapshot,parentUrl,mentionedMe,null,null,null,0,null);
         }
+        public Review(UUID id,String subjectType,String subjectKey,String subjectLabel,String marketplace,String actionKind,String title,String status,String requester,String assigneeName,String assigneeEmail,Instant dueAt,Instant createdAt,Instant updatedAt,Instant closedAt,int messageCount,int privateNoteCount,String participants,String contextSnapshot,String parentUrl,boolean mentionedMe,java.time.LocalDate dueDate,String dueTimeZone,UUID storeId,int unreadMessageCount){this(id,subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,status,requester,assigneeName,assigneeEmail,dueAt,createdAt,updatedAt,closedAt,messageCount,privateNoteCount,participants,contextSnapshot,parentUrl,mentionedMe,dueDate,dueTimeZone,storeId,unreadMessageCount,null);}
         public boolean overdue(){return "ACTIVE".equals(status)&&dueAt!=null&&!dueAt.isAfter(Instant.now());}
         public boolean assignedTo(String email){return assigneeEmail!=null&&java.util.Arrays.stream(assigneeEmail.split(",")).anyMatch(e->e.equalsIgnoreCase(email));}
     }
@@ -110,7 +111,7 @@ public class CollaborationRepository {
         EXISTS (SELECT 1 FROM collaboration_mentions mine JOIN app_users me ON me.id=mine.mentioned_user_id
                 WHERE mine.review_id=review.id AND mine.notification_kind='MENTION' AND lower(me.email)=lower(%s)),
         review.due_date,review.due_time_zone,REVIEW_SOURCE_STORE
-        """.replace("REVIEW_SOURCE_STORE",SOURCE_STORE).formatted(VIEWER,VIEWER,VIEWER)+","+UNREAD_MESSAGES;
+        """.replace("REVIEW_SOURCE_STORE",SOURCE_STORE).formatted(VIEWER,VIEWER,VIEWER)+","+UNREAD_MESSAGES+",review.close_reason";
 
     private final JdbcTemplate jdbc;
     private final com.nextaicommerce.platform.fba.FbaShipmentParents fbaParents;
@@ -493,11 +494,11 @@ public class CollaborationRepository {
         String status=closeConversation?"CLOSED":"ACTIVE";
         UUID reviewId=jdbc.queryForObject("""
             INSERT INTO collaboration_reviews(tenant_id,subject_type,subject_key,subject_label,action_kind,title,status,
-              requested_by,created_by,context_snapshot,parent_url,created_at,updated_at,closed_at)
-            VALUES (?,?,?,?,?,?,?,?,?,CAST(? AS jsonb),?,?,?,?) RETURNING id
+              requested_by,created_by,context_snapshot,parent_url,created_at,updated_at,closed_at,close_reason)
+            VALUES (?,?,?,?,?,?,?,?,?,CAST(? AS jsonb),?,?,?,?,?) RETURNING id
             """,UUID.class,tenantId,subjectType.toUpperCase(Locale.ROOT),subjectKey,subjectLabel,"QUICK_HUDDLE",
             "Quick huddle about "+subjectLabel,status,creator.email(),creator.id(),contextSnapshot,parentUrl,
-            createdAt,updatedAt,closeConversation?updatedAt:null);
+            createdAt,updatedAt,closeConversation?updatedAt:null,closeConversation?"COMPLETED":null);
         if(shopifyStore!=null)jdbc.update("UPDATE collaboration_reviews SET marketplace_connection_id=? WHERE tenant_id=? AND id=?",shopifyStore,tenantId,reviewId);
         UUID firstMessageId=null;
         if(messages.isEmpty()){
@@ -518,8 +519,13 @@ public class CollaborationRepository {
 
     @Transactional
     public PostedMessage reply(UUID tenantId,UUID reviewId,String authorEmail,String body,String messageType,String status,List<AttachmentUpload> attachments){
+        return reply(tenantId,reviewId,authorEmail,body,messageType,status,attachments,null);
+    }
+    @Transactional
+    public PostedMessage reply(UUID tenantId,UUID reviewId,String authorEmail,String body,String messageType,String status,List<AttachmentUpload> attachments,String closeReason){
         setContext(tenantId,authorEmail);guardShopifyReview(tenantId,reviewId);
         if(review(tenantId,reviewId,authorEmail)==null)throw new org.springframework.security.access.AccessDeniedException("Conversation access required.");
+        String reason="CLOSED".equals(status)?CollaborationCloseReason.normalize(closeReason,CollaborationCloseReason.sku(jdbc,tenantId,reviewId)):null;
         String type=normalizeMessageType(messageType);UUID messageId=null;
         if("CLOSED".equals(status))jdbc.queryForObject("SELECT id FROM collaboration_reviews WHERE tenant_id=? AND id=? FOR UPDATE",UUID.class,tenantId,reviewId);
         if((body!=null&&!body.isBlank())||(attachments!=null&&!attachments.isEmpty())){
@@ -541,16 +547,18 @@ public class CollaborationRepository {
                   CASE WHEN EXISTS (SELECT 1 FROM collaboration_messages team WHERE team.review_id=? AND team.message_type='TEAM_CHAT') THEN 'TEAM_CHAT' ELSE 'PRIVATE_NOTE' END,?
                 WHERE EXISTS (SELECT 1 FROM collaboration_reviews WHERE id=? AND tenant_id=? AND status='ACTIVE') RETURNING id
                 """,(org.springframework.jdbc.core.ResultSetExtractor<UUID>)rs->rs.next()?rs.getObject(1,UUID.class):prior,
-                tenantId,reviewId,authorEmail,authorEmail,reviewId,"Conversation completed by "+authorEmail+".",reviewId,tenantId);
-            jdbc.update("UPDATE collaboration_reviews SET status='CLOSED',closed_at=now(),updated_at=now() WHERE id=? AND tenant_id=? AND status='ACTIVE'",reviewId,tenantId);
+                tenantId,reviewId,authorEmail,authorEmail,reviewId,"Task closed · "+CollaborationCloseReason.label(reason)+" by "+authorEmail+".",reviewId,tenantId);
+            jdbc.update("UPDATE collaboration_reviews SET status='CLOSED',close_reason=?,closed_at=now(),updated_at=now() WHERE id=? AND tenant_id=? AND status='ACTIVE'",reason,reviewId,tenantId);
         }else jdbc.update("UPDATE collaboration_reviews SET updated_at=now() WHERE id=? AND tenant_id=? AND status='ACTIVE'",reviewId,tenantId);
         return new PostedMessage(reviewId,messageId);
     }
 
+    @Transactional(readOnly=true)
+    public List<String> closeReasons(UUID tenant,UUID review,String actor){setContext(tenant,actor);if(review(tenant,review,actor)==null)throw new org.springframework.security.access.AccessDeniedException("Conversation access required.");return CollaborationCloseReason.sku(jdbc,tenant,review)?CollaborationCloseReason.SKU:CollaborationCloseReason.GENERAL;}
     @Transactional
     public void reopen(UUID tenantId,UUID reviewId,String authorEmail){
         setContext(tenantId,authorEmail);guardShopifyReview(tenantId,reviewId);
-        int changed=jdbc.update("UPDATE collaboration_reviews SET status='ACTIVE',closed_at=NULL,updated_at=now() WHERE id=? AND tenant_id=? AND status='CLOSED'",reviewId,tenantId);
+        int changed=jdbc.update("UPDATE collaboration_reviews SET status='ACTIVE',close_reason=NULL,closed_at=NULL,updated_at=now() WHERE id=? AND tenant_id=? AND status='CLOSED'",reviewId,tenantId);
         if(changed==0)throw new IllegalArgumentException("This conversation is already active or no longer available.");
         jdbc.update("""
             INSERT INTO collaboration_messages(tenant_id,review_id,author_email,sender_id,message_type,body)
@@ -642,7 +650,7 @@ public class CollaborationRepository {
         INSERT INTO collaboration_attachments(tenant_id,review_id,message_id,uploaded_by,uploaded_by_email,file_name,content_type,size_bytes,content)
         VALUES (?,?,?,(SELECT id FROM app_users WHERE lower(email)=lower(?) LIMIT 1),?,?,?,?,?)
         """,tenantId,reviewId,messageId,authorEmail,authorEmail,upload.fileName(),upload.contentType(),upload.bytes().length,upload.bytes());}
-    private static Review review(java.sql.ResultSet rs)throws java.sql.SQLException{return new Review(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getString(8),rs.getString(9),rs.getString(10),rs.getString(11),instant(rs,12),instant(rs,13),instant(rs,14),instant(rs,15),rs.getInt(16),rs.getInt(17),rs.getString(18),rs.getString(19),rs.getString(20),rs.getBoolean(21),rs.getObject(22,java.time.LocalDate.class),rs.getString(23),rs.getObject(24,UUID.class),rs.getInt(25));}
+    private static Review review(java.sql.ResultSet rs)throws java.sql.SQLException{return new Review(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getString(8),rs.getString(9),rs.getString(10),rs.getString(11),instant(rs,12),instant(rs,13),instant(rs,14),instant(rs,15),rs.getInt(16),rs.getInt(17),rs.getString(18),rs.getString(19),rs.getString(20),rs.getBoolean(21),rs.getObject(22,java.time.LocalDate.class),rs.getString(23),rs.getObject(24,UUID.class),rs.getInt(25),rs.getString(26));}
     private static String normalizeMessageType(String value){return "PRIVATE_NOTE".equalsIgnoreCase(value)?"PRIVATE_NOTE":"TEAM_CHAT";}
     private static Object[] join(Object first,List<?> rest){var values=new ArrayList<>();values.add(first);values.addAll(rest);return values.toArray();}
     private static Object[] append(List<?> values,Object last){var result=new ArrayList<Object>(values);result.add(last);return result.toArray();}

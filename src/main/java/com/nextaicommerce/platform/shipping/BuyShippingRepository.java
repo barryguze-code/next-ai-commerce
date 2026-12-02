@@ -149,19 +149,21 @@ public class BuyShippingRepository {
 
     @Transactional
     public UUID saveProfile(UUID tenantId,UUID connectionId,PackageProfile profile,List<String> sellerSkus){
-        setTenant(tenantId);UUID id=profile.id()==null?UUID.randomUUID():profile.id();
+        setTenant(tenantId);
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?::text,0))",Object.class,tenantId+":"+connectionId+":shipping-profile:"+required(profile.name(),"Package name"));
+        UUID id=profile.id();boolean create=id==null;
+        if(create){var matches=profiles(tenantId,connectionId).stream().filter(p->p.name().equals(profile.name())).toList();if(!matches.isEmpty()){if(matches.size()!=1||!BuyShippingPackages.sameStoredDetails(matches.getFirst(),profile))throw new IllegalArgumentException("A saved package already uses that name with different details. Choose it or enter a new name.");id=matches.getFirst().id();create=false;}}
+        if(create)id=UUID.randomUUID();final UUID savedId=id;
         Object[] values={required(profile.name(),"Package name"),blank(profile.containerCode()),profile.length(),profile.width(),profile.height(),
             profile.dimensionUnit(),profile.weight(),profile.weightUnit(),blank(profile.preferredCarrier()),temperature(profile.temperatureClass())};
-        if(profile.id()==null)jdbc.update("""
+        if(create)jdbc.update("""
             INSERT INTO shipping_package_profiles(id,tenant_id,marketplace_connection_id,name,container_code,length,width,height,
                 dimension_unit,weight,weight_unit,preferred_carrier,temperature_class) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,id,tenantId,connectionId,values[0],values[1],values[2],values[3],values[4],values[5],values[6],values[7],values[8],values[9]);
         else{
-            int changed=jdbc.update("""
-                UPDATE shipping_package_profiles SET name=?,container_code=?,length=?,width=?,height=?,dimension_unit=?,weight=?,
-                    weight_unit=?,preferred_carrier=?,temperature_class=?,status='ACTIVE' WHERE tenant_id=? AND marketplace_connection_id=? AND id=?
-                """,values[0],values[1],values[2],values[3],values[4],values[5],values[6],values[7],values[8],values[9],tenantId,connectionId,id);
-            if(changed!=1)throw new IllegalArgumentException("Saved package was not found in this Amazon store.");
+            var saved=profiles(tenantId,connectionId).stream().filter(p->p.id().equals(savedId)).findFirst().orElseThrow(()->new IllegalArgumentException("Saved package was not found in this Amazon store."));
+            if(!BuyShippingPackages.sameStoredDetails(saved,profile))throw new IllegalArgumentException("Saved package details are read-only. Choose a new package to change them.");
+            // Reusing a profile must not overwrite its default weight with this order's packed weight.
         }
         for(String sku:sellerSkus)if(sku!=null&&!sku.isBlank())jdbc.update("""
             INSERT INTO marketplace_sku_package_defaults(tenant_id,marketplace_connection_id,seller_sku,package_profile_id)
@@ -172,9 +174,16 @@ public class BuyShippingRepository {
     }
 
     @Transactional
-    public void readyPackage(UUID tenant,UUID store,String order,UUID profile,String composition){
+    public void readyPackage(UUID tenant,UUID store,String order,UUID profile,String composition,BigDecimal packedWeight,String packedWeightUnit){
         setTenant(tenant);
-        jdbc.update("INSERT INTO shipping_order_packages(tenant_id,marketplace_connection_id,amazon_order_id,package_profile_id,composition) VALUES (?,?,?,?,?) ON CONFLICT(tenant_id,marketplace_connection_id,amazon_order_id) DO UPDATE SET package_profile_id=excluded.package_profile_id,composition=excluded.composition",tenant,store,order,profile,composition);
+        jdbc.update("INSERT INTO shipping_order_packages(tenant_id,marketplace_connection_id,amazon_order_id,package_profile_id,composition,packed_weight,packed_weight_unit) VALUES (?,?,?,?,?,?,?) ON CONFLICT(tenant_id,marketplace_connection_id,amazon_order_id) DO UPDATE SET package_profile_id=excluded.package_profile_id,composition=excluded.composition,packed_weight=excluded.packed_weight,packed_weight_unit=excluded.packed_weight_unit",tenant,store,order,profile,composition,packedWeight,packedWeightUnit);
+    }
+
+    public record OrderPackedWeight(BigDecimal weight,String weightUnit){}
+    @Transactional(readOnly=true)
+    public OrderPackedWeight orderPackedWeight(UUID tenant,UUID store,String order){
+        setTenant(tenant);
+        return jdbc.query("SELECT packed_weight,packed_weight_unit FROM shipping_order_packages WHERE tenant_id=? AND marketplace_connection_id=? AND amazon_order_id=? AND packed_weight IS NOT NULL AND packed_weight_unit IS NOT NULL",rs->rs.next()?new OrderPackedWeight(rs.getBigDecimal(1),rs.getString(2)):null,tenant,store,order);
     }
 
     @Transactional(readOnly=true)
@@ -182,7 +191,7 @@ public class BuyShippingRepository {
         setTenant(tenantId);
         var saved=jdbc.query("""
             SELECT profile.id,profile.name,profile.container_code,profile.length,profile.width,profile.height,
-                   profile.dimension_unit,profile.weight,profile.weight_unit,profile.preferred_carrier,profile.temperature_class
+                   profile.dimension_unit,coalesce(ready.packed_weight,profile.weight),coalesce(ready.packed_weight_unit,profile.weight_unit),profile.preferred_carrier,profile.temperature_class
             FROM shipping_order_packages ready JOIN shipping_package_profiles profile ON profile.tenant_id=ready.tenant_id
               AND profile.marketplace_connection_id=ready.marketplace_connection_id AND profile.id=ready.package_profile_id
             WHERE ready.tenant_id=? AND ready.marketplace_connection_id=? AND ready.amazon_order_id=? AND profile.status='ACTIVE'

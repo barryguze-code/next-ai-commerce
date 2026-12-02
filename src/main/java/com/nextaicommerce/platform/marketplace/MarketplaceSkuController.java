@@ -176,9 +176,9 @@ public class MarketplaceSkuController {
     private static class SetHolder {static final java.util.Set<String> SHOPIFY_SORTS=java.util.Set.of("listing","sku","status","price","date","mapping");}
 
     @PostMapping("/app/marketplace-skus/sync")
-    String syncListings(Authentication authentication,HttpSession session,RedirectAttributes redirect) {
+    String syncListings(@RequestParam UUID expectedStore,Authentication authentication,HttpSession session,RedirectAttributes redirect) {
         UUID tenant=requiredTenant(session),connection=requiredAmazonConnection(tenant,session);
-        if(!maySync(tenant,connection,authentication))
+        if(!connection.equals(expectedStore)||!maySync(tenant,connection,authentication))
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
         try {
             if(listingSync==null) throw new IllegalStateException("Amazon SKU sync is temporarily unavailable.");
@@ -186,6 +186,24 @@ public class MarketplaceSkuController {
             redirect.addFlashAttribute("mappingSuccess","Amazon SKU sync requested. It runs in the background after any current sync; refresh this page to see updated listings.");
         } catch(IllegalStateException ex) { redirect.addFlashAttribute("mappingError",ex.getMessage()); }
         return "redirect:/app/marketplace-skus";
+    }
+
+    public record ListingSyncState(boolean allowed,String message,boolean running,java.time.Instant lastCompleted,String stage,String statusLabel,String lastCheck,String error){}
+    private static ListingSyncState listingState(com.nextaicommerce.platform.sync.AmazonManualListingSync.Availability state,String error){return new ListingSyncState(state.allowed(),state.message(),state.running(),state.lastCompleted(),state.stage(),state.statusLabel(),state.lastCheck(),error);}
+    @GetMapping("/app/marketplace-skus/sync/status") @ResponseBody
+    ListingSyncState listingSyncState(@RequestParam UUID store,Authentication authentication,HttpSession session){
+        UUID tenant=requiredTenant(session),connection=requiredAmazonConnection(tenant,session);
+        if(!connection.equals(store)||!maySync(tenant,connection,authentication))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
+        if(listingSync==null)throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE);
+        return listingState(listingSync.availability(tenant,connection),null);
+    }
+    @PostMapping(value="/app/marketplace-skus/sync",produces="application/json") @ResponseBody
+    org.springframework.http.ResponseEntity<ListingSyncState> syncListingsJson(@RequestParam UUID expectedStore,Authentication authentication,HttpSession session){
+        UUID tenant=requiredTenant(session),connection=requiredAmazonConnection(tenant,session);
+        if(!connection.equals(expectedStore)||!maySync(tenant,connection,authentication))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
+        if(listingSync==null)throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE);
+        try{listingSync.request(tenant,connection);return org.springframework.http.ResponseEntity.ok(listingState(listingSync.availability(tenant,connection),null));}
+        catch(IllegalStateException error){return org.springframework.http.ResponseEntity.status(409).body(listingState(listingSync.availability(tenant,connection),error.getMessage()));}
     }
 
     @Autowired(required=false) private com.nextaicommerce.platform.sync.FbaInventoryRefresh inventoryRefresh;

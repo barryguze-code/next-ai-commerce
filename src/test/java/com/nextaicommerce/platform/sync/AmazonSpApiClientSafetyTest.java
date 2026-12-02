@@ -19,6 +19,8 @@ class AmazonSpApiClientSafetyTest {
     }
     @Test void localReadPolicyAllowsQueriesAndBlocksMarketplaceChanges(){
         assertThat(AmazonSpApiClient.readOnlyOperation("GET","/orders/v0/orders")).isTrue();
+        assertThat(AmazonSpApiClient.readOnlyOperation("POST","/products/fees/v0/items/B012345678/feesEstimate")).isTrue();
+        assertThat(AmazonSpApiClient.readOnlyOperation("POST","/products/fees/v0/items/not-ASIN/feesEstimate")).isFalse();
         assertThat(AmazonSpApiClient.readOnlyOperation("POST","/reports/2021-06-30/reports")).isTrue();
         assertThat(AmazonSpApiClient.readOnlyOperation("POST","/batches/products/pricing/v0/itemOffers")).isTrue();
         assertThat(AmazonSpApiClient.readOnlyOperation("POST","/mfn/v0/eligibleShippingServices")).isTrue();

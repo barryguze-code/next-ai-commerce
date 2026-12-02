@@ -130,3 +130,42 @@ html body.app-page .sku-workspace .sku-approved-title{display:-webkit-box!import
 
 /* Disabled collection is a neutral state, independent of the last successful check. */
 .sku-sync-indicator.paused{background:var(--panel);color:var(--muted)}
+
+/* Keep the SKU check utility intact when the shared composition moves it to the page title. */
+body.app-page .sku-workspace:has(.sku-sync-status)>.workspace-header>div:first-child:not(.header-actions){display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;min-width:0;flex:1}
+.sku-workspace:has(.sku-sync-status)>.workspace-header h1{margin:0;flex:0 0 auto}
+.sku-workspace:has(.sku-sync-status)>.workspace-header :is(.table-page-meta,.table-page-meta-line){display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.sku-workspace .sku-sync-status{display:flex;align-items:center;justify-content:flex-start;flex:0 1 auto;max-width:100%;gap:6px 10px;margin:0;align-self:center}
+.sku-workspace .sku-sync-metadata,.sku-workspace .sku-sync-actions{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.sku-workspace .sku-sync-metadata small{min-width:0;overflow-wrap:anywhere;font-size:var(--ui-meta,12px);line-height:1.4;color:var(--muted)}
+.sku-workspace .sku-sync-separator{color:var(--muted)}
+.sku-workspace [data-fba-inventory-status]:empty+.sku-sync-separator{display:none}
+.sku-workspace .sku-sync-actions{flex:0 0 auto;flex-wrap:nowrap}
+.sku-workspace .sku-sync-reason{margin:0;font-size:var(--ui-meta,12px);color:var(--muted)}
+
+/* The relocated utility sizes to its contents, rather than consuming three separate flex lines. */
+body.app-page .sku-workspace>.workspace-header .table-page-meta{flex:0 1 auto;flex-direction:row;max-width:100%;width:auto}
+body.app-page .sku-workspace>.workspace-header .table-page-meta-line{flex:0 1 auto;flex-wrap:nowrap;max-width:100%;width:auto}
+body.app-page .sku-workspace>.workspace-header .sku-sync-status{flex:0 1 auto;flex-wrap:nowrap;width:max-content;max-width:100%;min-width:0}
+body.app-page .sku-workspace>.workspace-header .sku-sync-metadata{flex:0 0 auto;flex-wrap:nowrap;white-space:nowrap;width:auto}
+body.app-page .sku-workspace>.workspace-header .sku-sync-metadata small{flex:0 0 auto;white-space:nowrap}
+body.app-page .sku-workspace>.workspace-header .sku-sync-actions{flex:0 0 auto}
+@media(max-width:1000px){
+ body.app-page .sku-workspace>.workspace-header .table-page-meta-line,
+ body.app-page .sku-workspace>.workspace-header .sku-sync-status,
+ body.app-page .sku-workspace>.workspace-header .sku-sync-metadata{flex-wrap:wrap;width:auto}
+ body.app-page .sku-workspace>.workspace-header .sku-sync-metadata{flex:0 1 auto;white-space:normal}
+ body.app-page .sku-workspace>.workspace-header .sku-sync-metadata small{flex:0 1 auto;white-space:normal}
+}
+
+/* Only a real restriction occupies a second line; timestamps and its controls remain one unit. */
+body.app-page .sku-workspace>.workspace-header .sku-sync-status{flex-direction:column;align-items:flex-start}
+body.app-page .sku-workspace>.workspace-header .sku-sync-line{display:flex;align-items:center;flex-wrap:nowrap;gap:10px;min-width:0;max-width:100%}
+body.app-page .sku-workspace>.workspace-header .sku-sync-reason{flex:none;width:100%}
+@media(max-width:1000px){body.app-page .sku-workspace>.workspace-header .sku-sync-line{flex-wrap:wrap}}
+
+/* Intrinsic utility width participates in the title copy's wrap instead of overflowing into account controls. */
+body.app-page .sku-workspace>.workspace-header :is(.table-page-meta,.table-page-meta-line,.sku-sync-status,.sku-sync-line){flex:0 0 auto;min-width:max-content;width:max-content;max-width:none}
+@media(max-width:1000px){body.app-page .sku-workspace>.workspace-header :is(.table-page-meta,.table-page-meta-line,.sku-sync-status,.sku-sync-line){flex:0 1 auto;min-width:0;width:auto;max-width:100%}}
+/* Override the shared page-band nowrap contract only for this compound Amazon utility. */
+html body.app-page .sku-workspace.shared-table-page:has(.sku-sync-status)>.workspace-header>div:first-child:not(.header-actions){flex-wrap:wrap}

@@ -281,6 +281,7 @@ function init(root){
   const column=id=>defaults.find(c=>c.id===id);
   if(root.dataset.tableMinWidth)root.style.setProperty('--table-min-width',Number(root.dataset.tableMinWidth)+'px');
   function apply(){
+    const last=root.dataset.lastColumn;if(last&&order.includes(last))order=order.filter(id=>id!==last).concat(last);
     defaults.filter(c=>c.required).forEach(c=>visibility[c.id]=true);
     if(isTable){
       [...root.rows].forEach(row=>{const cells=[...row.cells],byId=new Map(cells.map((cell,index)=>[cell.dataset.column||defaults[index]?.id,cell]));let position=0;order.forEach(id=>{const cell=byId.get(id);if(cell){const hidden=!visibility[id];if(cell.hidden!==hidden)cell.hidden=hidden;if(row.cells[position]!==cell)row.insertBefore(cell,row.cells[position]||null);position++;}})});

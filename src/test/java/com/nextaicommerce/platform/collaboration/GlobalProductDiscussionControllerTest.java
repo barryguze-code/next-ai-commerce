@@ -45,7 +45,7 @@ class GlobalProductDiscussionControllerTest {
   var request=get(BASE+"/summaries").principal(auth("PLATFORM_ADMIN")).param("entityType","GLOBAL_PRODUCT");for(int i=0;i<251;i++)request.param("entityId",UUID.randomUUID().toString());mvc.perform(request).andExpect(status().isBadRequest());verifyNoInteractions(repo);
  }
  @Test void closeReplyAndReopenKeepGlobalRouteAndActor()throws Exception{
-  var repo=mock(GlobalProductDiscussionRepository.class);var mvc=MockMvcBuilders.standaloneSetup(new GlobalProductDiscussionController(repo)).build();UUID id=UUID.randomUUID();when(repo.reply(eq("admin@example.test"),eq(id),isNull(),eq("CLOSED"),any())).thenReturn(id);when(repo.reopen("admin@example.test",id)).thenReturn(id);
+  var repo=mock(GlobalProductDiscussionRepository.class);var mvc=MockMvcBuilders.standaloneSetup(new GlobalProductDiscussionController(repo)).build();UUID id=UUID.randomUUID();when(repo.reply(eq("admin@example.test"),eq(id),isNull(),eq("CLOSED"),any(),isNull())).thenReturn(id);when(repo.reopen("admin@example.test",id)).thenReturn(id);
   mvc.perform(post(BASE+"/reviews/"+id+"/reply").principal(auth("PLATFORM_ADMIN")).param("status","CLOSED")).andExpect(status().isOk());mvc.perform(post(BASE+"/reviews/"+id+"/reopen").principal(auth("PLATFORM_ADMIN"))).andExpect(status().isOk());verify(repo).reopen("admin@example.test",id);
  }
 }

@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class CollaborationBoardRepository {
     public record Card(UUID id,String title,String state,Integer position,UUID accountId,UUID storeId,
-            LocalDate dueDate,String timeZone,Instant closedAt,String assignees,boolean restrictedContext) {}
+            LocalDate dueDate,String timeZone,Instant closedAt,String assignees,boolean restrictedContext,String closeReason) {public Card(UUID id,String title,String state,Integer position,UUID accountId,UUID storeId,LocalDate dueDate,String timeZone,Instant closedAt,String assignees,boolean restrictedContext){this(id,title,state,position,accountId,storeId,dueDate,timeZone,closedAt,assignees,restrictedContext,null);}}
     public record Page(List<Card> cards,boolean more,long revision,Instant asOf,Map<String,Long> groups) {
         public Page(List<Card> cards,boolean more,long revision,Instant asOf){this(cards,more,revision,asOf,Map.of());}
     }
@@ -75,10 +75,10 @@ public class CollaborationBoardRepository {
         var rows=jdbc.query("""
             SELECT t.id,t.title,t.state,t.queue_position,t.account_id,t.store_id,t.due_date,t.due_time_zone,t.closed_at,
               (SELECT string_agg(u.display_name,', ' ORDER BY u.display_name) FROM collaboration_task_participants p JOIN app_users u ON u.id=p.user_id
-               WHERE p.parent_id=t.parent_id AND p.task_id=t.id AND p.assigned) assignees
+               WHERE p.parent_id=t.parent_id AND p.task_id=t.id AND p.assigned) assignees,t.close_reason
             FROM collaboration_tasks t WHERE
             """+where+("DONE".equals(state)?" ORDER BY t.closed_at DESC,t.id DESC":" ORDER BY t.queue_position,t.id")+" LIMIT ?",
-            (rs,n)->new Card(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),(Integer)rs.getObject(4),rs.getObject(5,UUID.class),rs.getObject(6,UUID.class),rs.getObject(7,LocalDate.class),rs.getString(8),rs.getTimestamp(9)==null?null:rs.getTimestamp(9).toInstant(),rs.getString(10),false),args.toArray());
+            (rs,n)->new Card(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),(Integer)rs.getObject(4),rs.getObject(5,UUID.class),rs.getObject(6,UUID.class),rs.getObject(7,LocalDate.class),rs.getString(8),rs.getTimestamp(9)==null?null:rs.getTimestamp(9).toInstant(),rs.getString(10),false,rs.getString(11)),args.toArray());
         return new Page(List.copyOf(rows.subList(0,Math.min(size,rows.size()))),rows.size()>size,revision(parent),snapshot,groups);
     }
     private long revision(UUID parent){var rows=jdbc.queryForList("SELECT revision FROM collaboration_queue_state WHERE parent_id=?",Long.class,parent);return rows.isEmpty()?0:rows.getFirst();}

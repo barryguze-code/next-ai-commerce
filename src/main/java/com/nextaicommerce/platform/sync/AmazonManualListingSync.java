@@ -18,7 +18,7 @@ public class AmazonManualListingSync {
     public record Availability(boolean allowed, String message,boolean running,Instant lastCompleted,String stage) {
         public Availability(boolean allowed,String message,boolean running,Instant lastCompleted){this(allowed,message,running,lastCompleted,running?"RUNNING":"IDLE");}
         public Availability(boolean allowed,String message){this(allowed,message,false,null);}
-        public String statusLabel(){return "DISABLED".equals(stage)?"● Automatic sync off":"QUEUED".equals(stage)?"● Queued":running?"● Refreshing":lastCompleted==null?"● Not synced":"● Synced";}
+        public String statusLabel(){return "FAILED".equals(stage)?"● Sync failed":"DISABLED".equals(stage)?"● Automatic sync off":"QUEUED".equals(stage)?"● Queued":running?"● Refreshing":lastCompleted==null?"● Not synced":"● Synced";}
         public String lastCheck(){return lastCompleted==null?"Amazon SKU check · Not yet completed":"Last Amazon SKU check · "+
             java.time.format.DateTimeFormatter.ofPattern("MM/dd/yy · HH:mm 'UTC'").withZone(java.time.ZoneOffset.UTC).format(lastCompleted);}
     }
@@ -26,6 +26,7 @@ public class AmazonManualListingSync {
     @Transactional(readOnly=true)
     public Availability availability(UUID tenant, UUID connection) {
         setTenant(tenant);
+        boolean[] localActivity=localSafety.local()?localActivity(tenant,connection):new boolean[]{false,false,false};
         return jdbc.query("""
             SELECT c.status,
               EXISTS(SELECT 1 FROM marketplace_sync_jobs j WHERE j.tenant_id=c.tenant_id
@@ -37,14 +38,26 @@ public class AmazonManualListingSync {
                 AND s.marketplace_connection_id=c.id AND s.schedule_key='LISTINGS' AND s.enabled AND s.next_run_at<=now()),
               EXISTS(SELECT 1 FROM marketplace_sync_jobs j WHERE j.tenant_id=c.tenant_id
                 AND j.marketplace_connection_id=c.id AND j.job_type='LISTINGS_SNAPSHOT'
-                AND j.status='RUNNING' AND j.lease_expires_at>clock_timestamp())
+                AND j.status='RUNNING' AND j.lease_expires_at>clock_timestamp()),
+              coalesce((SELECT j.status IN ('FAILED','CANCELLED') FROM marketplace_sync_jobs j WHERE j.tenant_id=c.tenant_id AND j.marketplace_connection_id=c.id AND j.job_type='LISTINGS_SNAPSHOT' ORDER BY j.created_at DESC,j.id DESC LIMIT 1),false)
             FROM marketplace_connections c WHERE c.tenant_id=? AND c.id=? AND c.channel='AMAZON'
             """,rs->{
                 if(!rs.next() || !"ACTIVE".equals(rs.getString(1))) return new Availability(false,"Verify the Amazon connection before syncing.");
                 var completed=rs.getTimestamp(3);
                 Instant last=completed==null?null:completed.toInstant();
-                return status(workerEnabled,recurringEnabled||localSafety.local(),localSafety.local()?false:rs.getBoolean(2),rs.getBoolean(5),localSafety.local()?false:rs.getBoolean(4),last);
+                var available=status(workerEnabled,recurringEnabled||localSafety.local(),localSafety.local()?localActivity[0]:rs.getBoolean(2),localSafety.local()?localActivity[1]:rs.getBoolean(5),localSafety.local()?false:rs.getBoolean(4),last);
+                return failure(available,localSafety.local()?localActivity[2]:rs.getBoolean(6));
             },tenant,connection);
+    }
+
+    private boolean[] localActivity(UUID tenant,UUID connection){
+        var runs=localSafety.allowedRuns();if(runs.isEmpty())return new boolean[]{false,false,false};
+        var args=new java.util.ArrayList<Object>();args.add(tenant);args.add(connection);args.addAll(runs);
+        return jdbc.query("SELECT coalesce(bool_or(status IN ('QUEUED','RUNNING','WAITING')),false),coalesce(bool_or(status='RUNNING' AND lease_expires_at>clock_timestamp()),false),coalesce((array_agg(status ORDER BY created_at DESC,id DESC))[1] IN ('FAILED','CANCELLED'),false) FROM marketplace_sync_jobs WHERE tenant_id=? AND marketplace_connection_id=? AND job_type='LISTINGS_SNAPSHOT' AND sync_run_id IN ("+String.join(",",java.util.Collections.nCopies(runs.size(),"?"))+")",rs->{rs.next();return new boolean[]{rs.getBoolean(1),rs.getBoolean(2),rs.getBoolean(3)};},args.toArray());
+    }
+
+    static Availability failure(Availability current,boolean failed){
+        return failed&&!current.running()&&!java.util.Set.of("QUEUED","DISABLED").contains(current.stage())?new Availability(current.allowed(),"The latest Amazon SKU sync failed. Check the connection before retrying.",false,current.lastCompleted(),"FAILED"):current;
     }
 
     static Availability status(boolean worker,boolean recurring,boolean pending,boolean live,boolean due,Instant last){

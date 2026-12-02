@@ -60,26 +60,38 @@ class PersonalCollaborationActions {
     @Transactional
     public void reply(String email,boolean staff,java.util.UUID id,String body,String type,String status,
             List<CollaborationRepository.AttachmentUpload> files) {
+        reply(email,staff,id,body,type,status,files,null);
+    }
+    @Transactional public void reply(String email,boolean staff,java.util.UUID id,String body,String type,String status,List<CollaborationRepository.AttachmentUpload> files,String closeReason){
         var card=editable(email,staff,id);
         if(body.length()>4000)throw new IllegalArgumentException("Keep the message under 4,000 characters.");
         if(status!=null&&!status.equals("CLOSED"))throw new IllegalArgumentException("Choose a valid status.");
         if(body.isBlank()&&files.isEmpty()&&status==null)return;
-        var posted=reviews.reply(card.account(),id,email,body.isBlank()?null:body.trim(),type,status,files);
+        var posted=reviews.reply(card.account(),id,email,body.isBlank()?null:body.trim(),type,status,files,closeReason);
         if("CLOSED".equals(status))mentions.queueCompletion(card.account(),posted,email);
         else if("TEAM_CHAT".equals(type))mentions.queueReply(card.account(),posted,body,email);
     }
 
     @Transactional(isolation=Isolation.REPEATABLE_READ)
     public void change(String email,boolean staff,PersonalCollaborationQueue.Key key,boolean close) {
+        change(email,staff,key,close,null);
+    }
+    @Transactional(isolation=Isolation.REPEATABLE_READ)
+    public void change(String email,boolean staff,PersonalCollaborationQueue.Key key,boolean close,String closeReason){
+        change(email,staff,key,close,closeReason,null);
+    }
+    @Transactional(isolation=Isolation.REPEATABLE_READ)
+    public void change(String email,boolean staff,PersonalCollaborationQueue.Key key,boolean close,String closeReason,String closeNote){
         var card=personal.authorized(email,staff,key);
+        if(closeNote!=null&&closeNote.length()>4000)throw new IllegalArgumentException("Keep notes under 4,000 characters.");
         if(card.closed()==close) return;
         if(card.parent()!=null){
             tasks.actor(card.parent(),email);
-            tasks.state(card.parent(),key.id(),email,close?"DONE":"OPEN",tasks.lock(card.parent()));
+            tasks.state(card.parent(),key.id(),email,close?"DONE":"OPEN",tasks.lock(card.parent()),closeReason,closeNote);
         } else {
             if(!accounts.canOperateAccount(card.account(),email)) throw new AccessDeniedException("Account editing access required.");
             if(close){
-                var posted=reviews.reply(card.account(),key.id(),email,null,"TEAM_CHAT","CLOSED",List.of());
+                var posted=reviews.reply(card.account(),key.id(),email,closeNote,"TEAM_CHAT","CLOSED",List.of(),closeReason);
                 mentions.queueCompletion(card.account(),posted,email);
             } else reviews.reopen(card.account(),key.id(),email);
         }

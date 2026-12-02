@@ -1,0 +1,11 @@
+package com.nextaicommerce.platform.skuhunter.nativeworkbook;
+import java.util.*;
+final class NativeValues{
+ static boolean applicable(NativeInput row,NativeTemplateContract.Column column){return !column.binding().applicability().equals("CHILD")||row.role().equals("CHILD");}
+ static NativeInput.Fact fact(NativeInput row,NativeTemplateContract.Column column){return row.facts().get(column.binding().sourcePath());}
+ static String expected(NativeInput row,NativeTemplateContract.Column column){if(!applicable(row,column)||column.binding().disposition().equals("UNSUPPORTED"))return "";var fact=fact(row,column);if(fact==null||fact.value()==null||fact.conflict())return "";String v=fact.value();if(ownerShippingTemplate(row,column))return v;if(column.allowedValues().isEmpty())return v;if(column.allowedValues().contains(v))return v;if(priceNumericUnion(column)){try{new java.math.BigDecimal(v);return v;}catch(NumberFormatException ex){return "";}}var caseLabels=column.allowedValues().stream().filter(x->x.equalsIgnoreCase(v)).toList();if(caseLabels.size()==1)return caseLabels.getFirst();String canonical=column.aliases().getOrDefault(v,v);var labels=column.allowedValues().stream().filter(label->column.aliases().getOrDefault(label,label).equals(canonical)).sorted().toList();return labels.size()==1?labels.getFirst():openBrandSuggestions(column)?v:"";}
+ static boolean ownerShippingTemplate(NativeInput row,NativeTemplateContract.Column column){var f=fact(row,column);return column.binding().sourcePath().equals("offer.shippingTemplate")&&f!=null&&!f.conflict()&&f.basis().equals("OWNER_REQUESTED_SHIPPING_TEMPLATE")&&f.source()!=null&&!f.source().isBlank();}
+ static boolean openBrandSuggestions(NativeTemplateContract.Column c){return c.binding().sourcePath().equals("retail.brand")&&!c.validation().strictList()&&c.aliases().isEmpty();}
+ static boolean priceNumericUnion(NativeTemplateContract.Column c){return c.key().contains("purchasable_offer[")&&c.key().contains(".our_price#1.schedule#1.value_with_tax")&&!c.allowedValues().isEmpty()&&c.allowedValues().stream().allMatch(v->v.startsWith("Delete Offer"));}
+ static boolean gtinValid(String s){if(s==null||!s.matches("[0-9]{14}"))return false;int sum=0;for(int n=s.length()-2,k=0;n>=0;n--,k++)sum+=(s.charAt(n)-'0')*(k%2==0?3:1);return (10-sum%10)%10==s.charAt(s.length()-1)-'0';}
+}

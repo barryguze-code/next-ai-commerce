@@ -52,7 +52,7 @@
    if(actions){
     actions.querySelectorAll('.order-icon-action').forEach(b=>{
      // The carrier dialog owns its action and icon, independently of legacy actions.
-     if(b.matches('[data-fedex-shipping]'))return;
+     if(b.matches('[data-fedex-shipping]')||b.matches('[data-amazon-buy-shipping]'))return;
      const pack=b.classList.contains('packing-slip'),ship=!!b.closest('.platform-pickup-action');
      if(!pack&&!ship){const tip=b.closest('.order-action-tip');if(tip&&!tip.hidden)tip.hidden=true;return;}
      if(b.dataset.designIcon)return;b.dataset.designIcon='true';

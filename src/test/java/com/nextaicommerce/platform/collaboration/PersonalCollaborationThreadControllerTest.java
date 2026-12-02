@@ -25,7 +25,7 @@ class PersonalCollaborationThreadControllerTest {
         assertThat(controller.picture(id,auth).getBody()).containsExactly(1,2);
         verify(catalog).productImage(account,product);
         controller.conversation(id,id,"TEAM_CHAT",auth);verify(reviews,times(2)).review(account,id,"fixture");
-        assertThatThrownBy(()->controller.reply(id,other,"Test","TEAM_CHAT",null,List.of(),auth)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(()->controller.reply(id,other,"Test","TEAM_CHAT",null,null,List.of(),auth)).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(actions);
         when(queue.authorized("fixture",false,new PersonalCollaborationQueue.Key("REVIEW",other))).thenThrow(new AccessDeniedException("Denied"));
         assertThatThrownBy(()->controller.members(other,auth)).isInstanceOf(AccessDeniedException.class);

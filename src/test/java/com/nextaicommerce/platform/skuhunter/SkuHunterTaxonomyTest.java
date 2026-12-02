@@ -1,0 +1,14 @@
+package com.nextaicommerce.platform.skuhunter;
+import java.util.*;import java.time.*;import org.junit.jupiter.api.Test;import static org.junit.jupiter.api.Assertions.*;import static org.mockito.Mockito.*;import org.springframework.jdbc.core.JdbcTemplate;
+class SkuHunterTaxonomyTest {
+ final Instant at=Instant.parse("2026-11-26T21:37:02Z");
+ String payload(String market,String type,String label){return "{\"items\":[{\"asin\":\"B012345678\",\"identifiers\":[{\"marketplaceId\":\""+market+"\",\"identifiers\":[{\"identifierType\":\"UPC\",\"identifier\":\"782045112008\"}]}],\"productTypes\":[{\"marketplaceId\":\""+market+"\",\"productType\":\""+type+"\"}],\"summaries\":[{\"marketplaceId\":\""+market+"\",\"browseClassification\":{\"classificationId\":\"123\",\"displayName\":\""+label+"\"}}]}]}";}
+ Map<String,Object> doc(String value,Instant date){return Map.of("payload",value,"received_at",date);}
+ @Test void exactMarketUpcLeafAndOriginalDate(){var e=SkuHunterTaxonomy.parse(List.of(doc(payload("US","FOOD","Meals & Entrees"),at)),"US").get("782045112008");assertEquals("FOOD",e.productType());assertEquals("Meals & Entrees",e.browse().getFirst().label());assertTrue(e.browse().getFirst().sourceTitle().contains("2026-11-26"));assertTrue(e.browse().getFirst().sourceTitle().contains("acceptance is separate"));}
+ @Test void foreignMarketNeverProvidesEvidence(){assertTrue(SkuHunterTaxonomy.parse(List.of(doc(payload("OTHER","FOOD","Meals"),at)),"US").isEmpty());}
+ @Test void missingBrowseNeverFallsBackToProductType(){var e=SkuHunterTaxonomy.parse(List.of(doc(payload("US","NOODLE","").replace("\"displayName\":\"\"","\"other\":\"\""),at)),"US").get("782045112008");assertEquals("NOODLE",e.productType());assertTrue(e.browse().isEmpty());}
+ @Test void newestSnapshotWinsWithoutMixingOlderClassification(){var e=SkuHunterTaxonomy.parse(List.of(doc(payload("US","NOODLE","Old"),at.minusSeconds(1)),doc(payload("US","FOOD","Current"),at)),"US").get("782045112008");assertEquals("Current",e.browse().getFirst().label());assertEquals("FOOD",e.productType());}
+ @Test void conflictingTypesFailClosed(){var e=SkuHunterTaxonomy.parse(List.of(doc(payload("US","NOODLE","Meals"),at),doc(payload("US","FOOD","Meals"),at)),"US").get("782045112008");assertEquals("",e.productType());}
+ @Test void malformedAndFutureEvidenceIsIgnored(){assertTrue(SkuHunterTaxonomy.parse(List.of(doc("invalid",at),doc(payload("US","FOOD","Meals"),Instant.now().plusSeconds(60))),"US").isEmpty());}
+ @Test void readerIsStrictlyScopedAndNeverSelectsUnnormalizedJobs(){var j=mock(JdbcTemplate.class);UUID t=UUID.randomUUID(),s=UUID.randomUUID();SkuHunterTaxonomy.read(j,t,s,"US");verify(j).queryForList(argThat(q->q.contains("tenant_id=? AND marketplace_connection_id=?")&&q.contains("normalized_at IS NOT NULL")&&q.contains("SKU_HUNTER_CATALOG_CACHE")),eq(t),eq(s));verifyNoMoreInteractions(j);}
+}

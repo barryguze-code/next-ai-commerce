@@ -1,0 +1,38 @@
+/* Actual Purchasing identity, merchant and price components; only the child column grid differs. */
+.sku-hunter-workspace .hunter-proposal-line{grid-template-columns:minmax(430px,3fr) minmax(90px,.6fr) minmax(130px,.8fr) minmax(150px,1fr) minmax(130px,1fr)}
+.sku-hunter-workspace .rp-sku-details{overflow-x:auto}
+.sku-hunter-workspace .rp-detail-row .rp-sku-line{background:transparent}
+.sku-hunter-workspace .product-avatar,.sku-hunter-workspace .table-overview-picture{display:grid;place-items:center;width:80px;height:80px;max-width:80px;max-height:80px;overflow:hidden;flex:none}
+.sku-hunter-workspace .product-avatar>img,.sku-hunter-workspace .table-overview-picture>img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain}
+.sku-hunter-workspace time{white-space:nowrap}
+.sku-hunter-workspace .hunter-brand-name{font-weight:700}
+.sku-hunter-workspace .rp-sku-copy{min-width:0}
+.sku-hunter-workspace .rp-sku-copy>.table-overview-rail{display:flex;flex-direction:row;margin-top:4px}
+
+.sku-hunter-workspace .rp-sku-picture.table-record-initials{color:#53657b}
+.sku-hunter-workspace .rp-sku-line .profit-open{min-width:0;max-width:100%}
+.sku-hunter-workspace .rp-sku-line .profit-open small{white-space:normal;overflow-wrap:anywhere}
+
+/* Official transparent logos retain their pixels and aspect ratio in either theme. */
+.sku-hunter-workspace img.hunter-brand-logo,.sku-hunter-workspace .table-overview-picture>img[src*="/app/sku-hunter/"][src*="/logo"]{background:#fff;box-sizing:border-box;padding:5px;object-fit:contain}
+
+/* Product facts reuse the established right-side drawer shell, not mapping inputs. */
+.hunter-product-slide-panel{inset:0 0 0 auto;width:min(620px,100vw);height:100dvh;max-width:100vw;max-height:none;margin:0;padding:0;border:0;border-left:1px solid var(--line);border-radius:18px 0 0 18px;background:var(--white);color:var(--ink);box-shadow:-18px 0 50px rgba(15,34,55,.2)}
+.hunter-product-slide-panel[open]{animation:inventory-drawer-in .22s ease-out}
+.hunter-product-slide-panel .dialog-shell{display:flex;flex-direction:column;height:100%;max-height:none}
+.hunter-product-slide-panel .dialog-body{flex:1;min-height:0;overflow:auto}
+.hunter-product-slide-panel .dialog-header,.hunter-product-slide-panel .dialog-actions{flex:none}
+.hunter-product-slide-panel .dialog-actions{border-top:1px solid var(--line)}
+.sku-hunter-workspace .hunter-product-title,.sku-hunter-workspace .hunter-product-title:hover{color:var(--ink);text-align:left;white-space:normal}
+.sku-hunter-workspace .hunter-product-title:hover{text-decoration:underline}
+.sku-hunter-workspace table.hunter-no-zebra tr[data-table-stripe],.sku-hunter-workspace table.hunter-no-zebra tr[data-table-stripe]>td{background:var(--white)!important}
+@media(prefers-reduced-motion:reduce){.hunter-product-slide-panel[open]{animation:none}}
+
+.sku-hunter-workspace .hunter-product-title{background:transparent;border:0;padding:0;font-family:inherit}
+
+.sku-hunter-workspace .hunter-proposal-line .hunter-base-pack{white-space:normal;overflow-wrap:anywhere;min-width:0}
+/* The collapsed divider handle overhangs the last row by 14px; retain room for its focus outline. */
+.sku-hunter-workspace .catalog-card .table-wrap{padding-block-end:18px}
+
+/* Keep the parent-field label whole at any column width. */
+.sku-hunter-workspace .hunter-parent-label{flex:0 0 auto;white-space:nowrap}

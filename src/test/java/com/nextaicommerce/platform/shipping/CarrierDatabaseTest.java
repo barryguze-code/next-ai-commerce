@@ -28,8 +28,11 @@ class CarrierDatabaseTest {
         var n=java.math.BigDecimal.TEN;
         UUID profile=buy.saveProfile(tenant,store,new BuyShippingRepository.PackageProfile(null,"Box",null,n,n,n,"inches",n,"oz",null,"AMBIENT"),List.of("SKU"));
         assertThat(desk.candidates(tenant,store)).isEmpty();
-        buy.readyPackage(tenant,store,"ORDER",profile,"ITEM:2");
+        buy.readyPackage(tenant,store,"ORDER",profile,"ITEM:2",new java.math.BigDecimal("20"),"oz");
         assertThat(desk.candidates(tenant,store)).hasSize(1);
+        assertThat(desk.candidates(tenant,store).getFirst().profile().weight()).isEqualByComparingTo("20");
+        assertThat(buy.defaultProfile(tenant,store,"ORDER").weight()).isEqualByComparingTo("20");
+        assertThat(buy.profiles(tenant,store).getFirst().weight()).isEqualByComparingTo("10");
         jdbc.update("UPDATE amazon_order_items SET quantity_ordered=3 WHERE tenant_id=? AND marketplace_connection_id=?",tenant,store);
         assertThat(desk.candidates(tenant,store)).isEmpty();
     });}

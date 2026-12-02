@@ -85,3 +85,19 @@ html[data-theme="dark"] #inventory-history-dialog .history-summary div,html[data
 #inventory-history-dialog .order-identifier-copy:hover{color:var(--blue)}
 #inventory-history-dialog .order-identifier-copy:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 #inventory-history-dialog .order-identifier-line a.order-copy-value{flex:0 1 auto}
+
+/* The position drawer shares catalogue theme surfaces, including its SKU controls. */
+#inventory-history-dialog .related-sku-list article{background:var(--surface,var(--white));color:var(--ink)}
+#inventory-history-dialog .related-sku-actions a{background:var(--surface,var(--white));color:var(--ink);border-color:var(--line)}
+#inventory-history-dialog .related-sku-actions a:hover{background:var(--surface-hover,var(--surface,var(--white)));color:var(--ink)}
+#inventory-history-dialog .profit-price-link,#inventory-history-dialog .profit-open{border:0;background:transparent;color:var(--ink);font:inherit;padding:0;cursor:pointer}
+#inventory-history-dialog .profit-price-link{font-weight:700}
+#inventory-history-dialog .profit-open{color:var(--primary,var(--ink));font-weight:650;padding:4px}
+
+/* Role-based related SKU rows use the same theme surface as the drawer. */
+#inventory-history-dialog .related-skus-card,
+#inventory-history-dialog .ledger-preview-related,
+#inventory-history-dialog .ledger-preview-related [role="row"],
+#inventory-history-dialog .ledger-preview-related [role="cell"]{background:var(--surface,var(--white));color:var(--ink);border-color:var(--line)}
+#inventory-history-dialog .ledger-preview-related :is(button.profit-price-link,button.profit-open){appearance:none;background:transparent;border:0;box-shadow:none;color:var(--ink);font:inherit;cursor:pointer}
+#inventory-history-dialog .ledger-preview-related button.profit-open{color:var(--blue);font-weight:650}

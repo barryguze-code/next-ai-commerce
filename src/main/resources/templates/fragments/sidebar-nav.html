@@ -37,12 +37,13 @@
     </div>
   </details>
 
-  <details th:attr="open=${active == 'global-catalog' or active == 'account-catalog' or active == 'vendors' ? 'open' : null}">
+  <details th:attr="open=${active == 'global-catalog' or active == 'account-catalog' or active == 'vendors' or active == 'sku-hunter' ? 'open' : null}">
     <summary><span class="nav-group-label"><svg viewBox="0 0 24 24"><path d="m4 7 8-4 8 4-8 4-8-4Zm0 0v10l8 4 8-4V7M12 11v10"/></svg>Catalog &amp; Purchasing</span><span class="nav-chevron">⌄</span></summary>
     <div>
       <a th:if="${isSuperAdmin}" th:classappend="${active == 'global-catalog' ? 'active' : ''}" href="/app/platform/catalog">Global Catalogue</a>
       <a th:classappend="${active == 'account-catalog' ? 'active' : ''}" href="/app/catalog">Account Catalogue</a>
       <a th:classappend="${active == 'vendors' ? 'active' : ''}" href="/app/vendors">Vendors &amp; Pricing</a>
+      <a th:if="${canViewOperations}" th:classappend="${active == 'sku-hunter' ? 'active' : ''}" href="/app/sku-hunter">SKU Hunter</a>
     </div>
   </details>
 

@@ -39,6 +39,8 @@ public class OrderController {
     @Autowired(required=false) private com.nextaicommerce.platform.shopify.ShopifyOrderPage shopifyOrders;
     @org.springframework.beans.factory.annotation.Value("${app.fedex.amazon-sandbox-enabled:false}") private boolean fedexAmazonSandbox;
     @org.springframework.beans.factory.annotation.Value("${app.fedex.sandbox-rate-only.enabled:false}") private boolean fedexSandboxRateOnly;
+    @org.springframework.beans.factory.annotation.Value("${app.local.manual-sync-only:false}") private boolean localManualOnly;
+    @org.springframework.beans.factory.annotation.Value("${app.local.buy-shipping-rates-test:false}") private boolean localShippingRatesTest;
     @GetMapping("/app/orders/refund-history") @ResponseBody
     SkuRefundHistory.RefundPage refundOrders(@RequestParam(defaultValue="") String sku,
             @RequestParam(defaultValue="28") int days,@RequestParam(defaultValue="-1") int week,
@@ -83,6 +85,7 @@ public class OrderController {
             return shopifyOrders.show(tenant,connection,auth,status,q,goToPage==null?page:Math.max(0,goToPage-1),com.nextaicommerce.platform.web.TablePaging.size(size),model);
         model.addAttribute("vendors",Boolean.TRUE.equals(model.asMap().get("canEditCatalog"))&&catalog!=null?catalog.listVendorChoices(tenant):java.util.List.of());
         if(!"AMAZON".equalsIgnoreCase(identity.channel())){model.addAttribute("unsupportedChannel",true);return "orders";}
+        model.addAttribute("localAmazonShippingRates",localManualOnly&&localShippingRatesTest&&workspace.canOperateAccount(tenant,auth.getName()));
         // Workspace advice has restored the authenticated account/store before this handler.
         if(feeVariances!=null&&feeVariances.visible())model.addAttribute("feeVarianceOrders",feeVariances.count(tenant,connection,false));
         if(java.util.List.of("PENDING","READY_TO_SHIP").contains(status.toUpperCase(java.util.Locale.ROOT)))status="UNSHIPPED";

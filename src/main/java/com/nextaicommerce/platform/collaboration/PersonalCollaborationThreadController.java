@@ -48,12 +48,14 @@ class PersonalCollaborationThreadController {
     Object members(@PathVariable UUID context,Authentication auth){return reviews.members(context(context,auth).account());}
     @PostMapping("/reviews/{id}/reply") @ResponseBody
     Object reply(@PathVariable UUID context,@PathVariable UUID id,@RequestParam(defaultValue="") String body,
-            @RequestParam(defaultValue="TEAM_CHAT") String messageType,@RequestParam(required=false) String status,
+            @RequestParam(defaultValue="TEAM_CHAT") String messageType,@RequestParam(required=false) String status,@RequestParam(required=false) String closeReason,
             @RequestParam(required=false) List<MultipartFile> attachments,Authentication auth){
         account(context,id,auth);
-        actions.reply(auth.getName(),staff(auth),id,body,CollaborationController.normalizeMessageType(messageType),status,CollaborationController.attachments(attachments));
+        actions.reply(auth.getName(),staff(auth),id,body,CollaborationController.normalizeMessageType(messageType),status,CollaborationController.attachments(attachments),closeReason);
         return Map.of("reviewId",id);
     }
+    @GetMapping("/reviews/{id}/close-reasons") @ResponseBody
+    Object closeReasons(@PathVariable UUID context,@PathVariable UUID id,Authentication auth){account(context,id,auth);return reviews.closeReasons(context(context,auth).account(),id,auth.getName());}
     @PostMapping("/reviews/{id}/assignees") @ResponseBody
     Object assign(@PathVariable UUID context,@PathVariable UUID id,@RequestParam(required=false) Set<UUID> people,Authentication auth){
         account(context,id,auth);return actions.assign(auth.getName(),staff(auth),id,people==null?Set.of():people);

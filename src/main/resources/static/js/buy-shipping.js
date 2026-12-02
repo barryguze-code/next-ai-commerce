@@ -57,7 +57,9 @@
   function money(amount,currency='USD'){return new Intl.NumberFormat(undefined,{style:'currency',currency:currency||'USD'}).format(Number(amount||0));}
   function sellerCentral(orderId,marketplace){const domain=marketplace==='A1F83G8C2ARO7P'?'sellercentral.amazon.co.uk':'sellercentral.amazon.com';return `https://${domain}/orders-v3/order/${encodeURIComponent(orderId)}`;}
 
+  const localRatesOnly=document.body.dataset.amazonRatesOnly==='true';
   window.openBuyShipping=async button=>{
+    if(localRatesOnly)dialog.querySelector('h2').textContent='Compare shipping rates';
     state={orderId:button.dataset.orderId,data:null};message('');busy(true);if(!dialog.open)dialog.showModal();
     $('[data-shipping-order]').textContent=`Order ${state.orderId}`;
     try{
@@ -76,7 +78,8 @@
   }
   function renderMode(){
     const mode=state.data.settings.mode,box=$('[data-shipping-mode]'),manager=dialog.dataset.canManage==='true';
-    box.classList.toggle('live',mode==='PURCHASE_ENABLED');
+    box.classList.toggle('live',!localRatesOnly&&mode==='PURCHASE_ENABLED');
+    if(localRatesOnly){box.innerHTML='<span><strong>Rates only.</strong> Compare Amazon shipping rates. Label purchases and refunds are disabled locally.</span>';return;}
     if(mode==='PURCHASE_ENABLED')box.innerHTML=`<span><strong>UAT purchase mode is on.</strong> A final confirmation is required before Amazon is charged.</span>${manager?'<button type="button" class="secondary-button" data-preview-mode>Return to preview</button>':''}`;
     else if(mode==='DISABLED')box.innerHTML='<span><strong>Buy Shipping is disabled.</strong> An administrator can enable rate comparison in store settings.</span>';
     else box.innerHTML=`<span><strong>Safe preview mode.</strong> You can compare real Amazon rates, but labels cannot be purchased.</span>${manager?'<button type="button" class="secondary-button" data-enable-purchase>Enable UAT purchasing</button>':''}`;
@@ -109,33 +112,49 @@
     saveSection.insertBefore(temperature,$('.shipping-check',saveSection));
     const profileSelect=$('[data-package-profile]',card);
     for(const profile of state.data.profiles||[])profileSelect.add(new Option(profile.name,profile.id));
-    const suggested=initial?state.data.suggestedPackage:null;if(suggested){profileSelect.value=suggested.id;fillProfile(card,suggested);}
+    for(const preset of state.data.packagingOptions||[])if(preset.id!=='YOUR_PACKAGING')profileSelect.add(new Option(preset.label,'FEDEX:'+preset.id));
+    const suggested=initial?state.data.suggestedPackage:null;if(suggested){profileSelect.value=suggested.id;fillProfile(card,suggested);}restoreOrderWeight(card,initial);
     const items=$('[data-package-items]',card);
     for(const item of state.data.items||[]){
       const remaining=Math.max(0,item.quantityOrdered-item.quantityShipped-(state.data.committedQuantities?.[item.orderItemId]||0)),row=document.createElement('div');row.className='package-item';
       row.innerHTML=`<div><strong></strong><code></code></div><label><span>Qty</span><input type="number" min="0" step="1" value="${initial?remaining:0}" data-order-item-id="${item.orderItemId}"></label>`;
       $('strong',row).textContent=item.title||item.sellerSku||'Order item';$('code',row).textContent=item.sellerSku||item.orderItemId;items.append(row);
     }
-    profileSelect.addEventListener('change',()=>{const profile=(state.data.profiles||[]).find(value=>value.id===profileSelect.value);if(profile)fillProfile(card,profile);});
+    profileSelect.addEventListener('change',()=>{const profile=(state.data.profiles||[]).find(value=>value.id===profileSelect.value);if(profile)fillProfile(card,profile);else{const preset=(state.data.packagingOptions||[]).find(value=>'FEDEX:'+value.id===profileSelect.value);if(preset){for(const key of ['length','width','height'])$('[data-'+key+']',card).value=preset[key];$('[data-dimension-unit]',card).value='inches';$('[data-package-name]',card).value=preset.label;$('[data-container-code]',card).value='FEDEX:'+preset.id;lockProfile(card,true);}else{lockProfile(card,false);$('[data-container-code]',card).value='';$('[data-package-name]',card).value='';}}markRatesStale();});
     $('[data-remove-package]',card).addEventListener('click',()=>{if($$('.shipping-package').length===1)return message('Keep at least one package.');card.remove();renumberPackages();markRatesStale();});
   }
-  function fillProfile(card,profile){
+  function fillProfile(card,profile,orderWeight=false){
     $('[data-length]',card).value=profile.length;$('[data-width]',card).value=profile.width;$('[data-height]',card).value=profile.height;
-    $('[data-dimension-unit]',card).value=profile.dimensionUnit;$('[data-weight]',card).value=profile.weight;$('[data-weight-unit]',card).value=profile.weightUnit;
+    $('[data-dimension-unit]',card).value=profile.dimensionUnit;if(orderWeight)fillPackedWeight(card,profile);
     $('[data-package-name]',card).value=profile.name||'';$('[data-container-code]',card).value=profile.containerCode||'';$('[data-preferred-carrier]',card).value=profile.preferredCarrier||'';
-    $('[data-temperature-class]',card).value=profile.temperatureClass||'AMBIENT';
+    $('[data-temperature-class]',card).value=profile.temperatureClass||'AMBIENT';lockProfile(card,true,true);
+  }
+  function fillPackedWeight(card,packed){$('[data-weight]',card).value=packed.weight;$('[data-weight-unit]',card).value=packed.weightUnit;}
+  function restoreOrderWeight(card,initial){if(initial&&state.data.orderPackedWeight)fillPackedWeight(card,state.data.orderPackedWeight);}
+  function lockProfile(card,locked,saved=false){
+    for(const key of ['length','width','height','package-name','container-code'])$('[data-'+key+']',card).readOnly=locked;
+    $('[data-dimension-unit]',card).disabled=locked;
+    $('[data-preferred-carrier]',card).disabled=saved;
+    $('[data-temperature-class]',card).disabled=saved;
+    // Gross packed weight is shipment input, not immutable stock-box geometry.
+    $('[data-weight]',card).readOnly=false;
+  }
+  function rememberProfile(card,result){
+    if(!result.profile||result.profile.id!==result.profileId)throw new Error('Saved package could not be verified. Reload this order.');
+    state.data.profiles=[...(state.data.profiles||[]).filter(p=>p.id!==result.profileId),result.profile];
+    const picker=$('[data-package-profile]',card);if(![...picker.options].some(o=>o.value===result.profileId))picker.add(new Option(result.profile.name,result.profileId));picker.value=result.profileId;fillProfile(card,result.profile,true);markRatesStale();
   }
   function renumberPackages(){$$('.shipping-package').forEach((card,index)=>{$('.package-number',card).textContent=index+1;$('[data-remove-package]',card).hidden=index===0&&$$('.shipping-package').length===1;});}
   function packagePayload(card){
-    return {profileId:$('[data-package-profile]',card).value||null,name:$('[data-package-name]',card).value||null,
+    return {profileId:$('[data-package-profile]',card).value.startsWith('FEDEX:')?null:($('[data-package-profile]',card).value||null),name:$('[data-package-name]',card).value||null,
       containerCode:$('[data-container-code]',card).value||null,length:Number($('[data-length]',card).value),width:Number($('[data-width]',card).value),height:Number($('[data-height]',card).value),
       dimensionUnit:$('[data-dimension-unit]',card).value,weight:Number($('[data-weight]',card).value),weightUnit:$('[data-weight-unit]',card).value,
       preferredCarrier:$('[data-preferred-carrier]',card).value||null,temperatureClass:$('[data-temperature-class]',card).value,saveForItems:$('[data-save-package]',card).checked,
       items:$$('[data-order-item-id]',card).map(input=>({orderItemId:input.dataset.orderItemId,quantity:Number(input.value)})).filter(item=>item.quantity>0)};
   }
-  const savePackageButton=document.createElement('button');savePackageButton.type='button';savePackageButton.className='secondary-button';savePackageButton.textContent='Save package for queue';
+  const savePackageButton=document.createElement('button');savePackageButton.type='button';savePackageButton.className='secondary-button';savePackageButton.textContent='Save package';
   $('[data-get-rates]').before(savePackageButton);
-  savePackageButton.onclick=async()=>{if($('.shipping-package').length!==1)return message('The queue requires one package containing all remaining items.');savePackageButton.disabled=true;try{await request('/app/orders/'+encodeURIComponent(state.orderId)+'/buy-shipping/package',{method:'POST',body:JSON.stringify(packagePayload($('.shipping-package')))});message('Package saved. This order is now eligible for the Buy Shipping queue.',true);}catch(error){message(error.message);}finally{savePackageButton.disabled=false;}};
+  savePackageButton.onclick=async()=>{if($$('.shipping-package').length!==1)return message('The queue requires one package containing all remaining items.');savePackageButton.disabled=true;try{const saved=await request('/app/orders/'+encodeURIComponent(state.orderId)+'/buy-shipping/package',{method:'POST',body:JSON.stringify(packagePayload($('.shipping-package')))});rememberProfile($('.shipping-package'),saved);message('Package saved',true);}catch(error){message(error.message);}finally{savePackageButton.disabled=false;}};
   async function getRates(){
     message('Sending the package details to Amazon. Eligible services usually return within a few seconds.',false,'working');const button=$('[data-get-rates]');button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='Checking Amazon rates…';
     try{
@@ -170,7 +189,7 @@
     if(preferred&&String(offer.carrierName||'').toLowerCase().includes(preferred.toLowerCase()))badges.insertAdjacentHTML('beforeend','<span class="rate-badge fast">Preferred</span>');
     if(offer.requiresSellerInput)$('.rate-name small',card).textContent='This carrier requires extra information; complete this label in Seller Central.';
     else if(!pdf)$('.rate-name small',card).textContent='This service did not offer the required PDF label format.';
-    else $('button',card).addEventListener('click',()=>reviewPurchase(card,pkg,offer));return card;
+    else if(!localRatesOnly)$('button',card).addEventListener('click',()=>reviewPurchase(card,pkg,offer));if(localRatesOnly)$('button',card).remove();return card;
   }
   function reviewPurchase(card,pkg,offer){
     $$('.rate-confirm').forEach(value=>value.remove());
@@ -199,8 +218,8 @@
       $('strong',card).textContent=shipment.serviceName?`${shipment.carrierName||'Carrier'} · ${shipment.serviceName}`:`Package ${shipment.packageSequence}`;
       $('small',card).textContent=[shipment.trackingId?`Tracking ${shipment.trackingId}`:null,shipment.price!=null?money(shipment.price,shipment.currency):null].filter(Boolean).join(' · ');
       $('.shipment-state',card).textContent=shipment.lastError||shipment.state.replaceAll('_',' ').toLowerCase();const actions=$('.shipment-actions',card);
-      if(shipment.hasLabel){const link=document.createElement('a');link.className='secondary-button';link.target='_blank';link.textContent=shipment.state==='PURCHASED'?'Print again':'View archived label';link.href=`/app/orders/buy-shipping/shipments/${shipment.id}/label`;actions.append(link);}
-      if(shipment.state==='PURCHASED'){
+      if(!localRatesOnly&&shipment.hasLabel){const link=document.createElement('a');link.className='secondary-button';link.target='_blank';link.textContent=shipment.state==='PURCHASED'?'Print again':'View archived label';link.href=`/app/orders/buy-shipping/shipments/${shipment.id}/label`;actions.append(link);}
+      if(!localRatesOnly&&shipment.state==='PURCHASED'){
         const refund=document.createElement('button');refund.type='button';refund.className='secondary-button';refund.textContent='Refund label';refund.addEventListener('click',()=>refundLabel(shipment.id,refund));actions.append(refund);
       }
       list.append(card);

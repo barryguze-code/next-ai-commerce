@@ -28,8 +28,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class BuyShippingController {
     private static final Logger log=LoggerFactory.getLogger(BuyShippingController.class);
     private final BuyShippingService shipping;private final BuyShippingRepository repository;private final ShippingLabelCrypto crypto;private final ShippingDeskRepository desk;
-    public BuyShippingController(BuyShippingService shipping,BuyShippingRepository repository,ShippingLabelCrypto crypto,ShippingDeskRepository desk){
-        this.shipping=shipping;this.repository=repository;this.crypto=crypto;this.desk=desk;
+    private final com.nextaicommerce.platform.config.LocalIntegrationSafety safety;
+    public BuyShippingController(BuyShippingService shipping,BuyShippingRepository repository,ShippingLabelCrypto crypto,ShippingDeskRepository desk,com.nextaicommerce.platform.config.LocalIntegrationSafety safety){
+        this.shipping=shipping;this.repository=repository;this.crypto=crypto;this.desk=desk;this.safety=safety;
     }
 
     @GetMapping("/app/orders/{orderId}/buy-shipping")
@@ -58,8 +59,9 @@ public class BuyShippingController {
         return result;
     }
 
+    record SavedPackage(UUID profileId,BuyShippingRepository.PackageProfile profile){}
     @PostMapping("/app/orders/{orderId}/buy-shipping/package")
-    Map<String,UUID> savePackage(@PathVariable String orderId,@RequestBody BuyShippingService.PackageInput input,HttpSession session){return Map.of("profileId",shipping.savePackage(tenant(session),connection(session),orderId,input));}
+    SavedPackage savePackage(@PathVariable String orderId,@RequestBody BuyShippingService.PackageInput input,HttpSession session){UUID tenant=tenant(session),store=connection(session);UUID id=shipping.savePackage(tenant,store,orderId,input);var profile=repository.defaultProfile(tenant,store,orderId);if(profile==null||!profile.id().equals(id))throw new IllegalStateException("Saved package could not be read back.");return new SavedPackage(id,profile);}
 
     @PostMapping("/app/orders/{orderId}/buy-shipping/purchase")
     ResponseEntity<Map<String,String>> purchase(@PathVariable String orderId,@RequestParam UUID shipmentId,@RequestParam UUID offerId,
@@ -90,6 +92,7 @@ public class BuyShippingController {
     Map<String,String> settings(@PathVariable UUID connectionId,@RequestParam String mode,
             @RequestParam(defaultValue="true") boolean printPackingSlip,HttpSession session){
         if(!connection(session).equals(connectionId))throw new IllegalArgumentException("This is not the selected Amazon store.");
+        if("PURCHASE_ENABLED".equals(mode))safety.requireBusinessWrite();
         if("PURCHASE_ENABLED".equals(mode)&&!crypto.configured())throw new IllegalStateException("Label encryption is not configured. Set APP_CREDENTIAL_ENCRYPTION_KEY before enabling purchases.");
         repository.setMode(tenant(session),connectionId,mode,printPackingSlip);return Map.of("mode",mode);
     }

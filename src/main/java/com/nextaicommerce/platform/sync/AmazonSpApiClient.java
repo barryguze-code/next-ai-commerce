@@ -111,6 +111,16 @@ public class AmazonSpApiClient {
         String market=json.readTree(body).path("FeesEstimateRequest").path("MarketplaceId").asText();
         return send(tenant,connection,endpoint(market),"POST",path,body,true,permit);
     }
+    /** ASIN fee estimates are semantic reads; this does not create a seller SKU or offer. */
+    public ApiResponse quoteProductFeeForAsin(UUID tenant,UUID connection,String asin,String body,FeePermit permit){
+        java.util.Objects.requireNonNull(permit,"Fee dispatch permit required");
+        if(asin==null||!asin.matches("B[0-9A-Z]{9}"))throw new IllegalArgumentException("An exact ASIN is required");
+        var request=json.readTree(body).path("FeesEstimateRequest");
+        if(request.path("Identifier").asText().isBlank()||!request.path("IsAmazonFulfilled").isBoolean()||!request.path("IsAmazonFulfilled").asBoolean())throw new IllegalArgumentException("An identified FBA estimate basis is required");
+        var price=request.path("PriceToEstimateFees").path("ListingPrice");var shipping=request.path("PriceToEstimateFees").path("Shipping");
+        if(!price.path("CurrencyCode").asText().matches("[A-Z]{3}")||!price.path("Amount").isNumber()||price.path("Amount").decimalValue().signum()<=0||!price.path("CurrencyCode").asText().equals(shipping.path("CurrencyCode").asText())||!shipping.path("Amount").isNumber()||shipping.path("Amount").decimalValue().signum()<0)throw new IllegalArgumentException("Exact price, shipping and currency are required");
+        return send(tenant,connection,endpoint(request.path("MarketplaceId").asText()),"POST","/products/fees/v0/items/"+asin+"/feesEstimate",body,true,permit);
+    }
     /** Read-only batch operation, with the same scoped OAuth and durable dispatch permit. */
     public ApiResponse quoteProductFees(UUID tenant,UUID connection,String body,FeePermit permit){
         java.util.Objects.requireNonNull(permit,"Fee dispatch permit required");
@@ -248,6 +258,7 @@ public class AmazonSpApiClient {
         if(!"POST".equals(method))return false;
         return "/reports/2021-06-30/reports".equals(path)
             || path.matches("/products/fees/v0/listings/[^/]+/feesEstimate")
+            || path.matches("/products/fees/v0/items/B[0-9A-Z]{9}/feesEstimate")
             || "/products/fees/v0/feesEstimate".equals(path)
             || "/batches/products/pricing/v0/itemOffers".equals(path)
             || "/mfn/v0/eligibleShippingServices".equals(path);
