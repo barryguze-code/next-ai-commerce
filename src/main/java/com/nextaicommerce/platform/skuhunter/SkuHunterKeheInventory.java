@@ -12,7 +12,8 @@ final class SkuHunterKeheInventory {
   public String label(){return Long.toString(quantity);}
   public String description(){return "KEHE inventory · retail units · "+(timeBasis.equals("UPLOAD_RECEIPT")?"Uploaded at "+uploadedAt.atZone(timezone).format(java.time.format.DateTimeFormatter.ofPattern("MM/dd/uuuu h:mm a VV",Locale.US))+" · Supplier stock time not recorded":"Source as of "+observedAt.atZone(timezone).format(java.time.format.DateTimeFormatter.ofPattern("MM/dd/uuuu h:mm a VV",Locale.US)));}
  }
- static Map<UUID,Stock> read(JdbcTemplate jdbc,UUID tenant,UUID store,String market){return resolve(jdbc.queryForList("""
+ static Map<UUID,Stock> read(JdbcTemplate jdbc,UUID tenant,UUID store,String market){return read(jdbc,tenant,store,market,null);}
+ static Map<UUID,Stock> read(JdbcTemplate jdbc,UUID tenant,UUID store,String market,Set<UUID> candidates){if(candidates!=null&&candidates.isEmpty())return Map.of();String sql="""
   SELECT DISTINCT c.id candidate_id,source.id source_id,source.basis_verified,source.quantity_basis,
    source.business_timezone,snapshot.source_observed_at,snapshot.time_basis,snapshot.upload_received_at,stock.quantity,
    catalog_identifier_key('UPC',stock.upc)=catalog_identifier_key('UPC',c.upc) upc_matches
@@ -33,13 +34,13 @@ final class SkuHunterKeheInventory {
    ORDER BY s.source_business_date DESC,s.accepted_at DESC LIMIT 1) snapshot ON true
   LEFT JOIN supplier_inventory_rows stock ON stock.tenant_id=c.tenant_id AND stock.snapshot_id=snapshot.id
    AND stock.item_key=regexp_replace(upper(regexp_replace(offer.vendor_item_code,'[^A-Za-z0-9]','','g')),'^0+(?!$)','')
-  WHERE c.tenant_id=? AND c.marketplace_connection_id=?
+  WHERE c.tenant_id=? AND c.marketplace_connection_id=? %s
    AND EXISTS(SELECT 1 FROM supplier_inventory_configs config WHERE config.tenant_id=c.tenant_id
     AND config.marketplace_connection_id=c.marketplace_connection_id AND config.marketplace_id=? AND config.source_id=source.id)
    AND EXISTS(SELECT 1 FROM global_product_identifiers identifier WHERE identifier.global_product_id=product.id
     AND identifier.identity_key=catalog_identifier_key('UPC',c.upc))
   ORDER BY c.id LIMIT 4001
-  """,tenant,store,market));}
+  """.formatted(candidates==null?"":"AND c.id=ANY(?::uuid[])");return resolve(candidates==null?jdbc.queryForList(sql,tenant,store,market):jdbc.queryForList(sql,tenant,store,candidates.toArray(UUID[]::new),market));}
  static Map<UUID,Stock> resolve(List<Map<String,Object>> rows){
   if(rows.size()>4000)throw new IllegalArgumentException("Narrow the supplier inventory candidate set.");
   var sources=new HashMap<UUID,Set<UUID>>();var values=new HashMap<UUID,Set<Stock>>();var invalid=new HashSet<UUID>();

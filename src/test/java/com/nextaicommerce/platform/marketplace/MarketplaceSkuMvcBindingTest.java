@@ -20,9 +20,9 @@ class MarketplaceSkuMvcBindingTest {
  @Test void defaultAndExactParentSearchBindThroughRealMvcResolvers()throws Exception{
   var controller=mock(MarketplaceSkuController.class);var mvc=MockMvcBuilders.standaloneSetup(controller).setViewResolvers((name,locale)->mock(View.class)).build();
   mvc.perform(MockMvcRequestBuilders.get("/app/marketplace-skus")).andReturn();
-  verify(controller).marketplaceSkus(eq(""),eq("ALL"),eq("status"),eq("asc"),eq(0),isNull(),eq(25),anyMap(),isNull(),any(),any());
+  verify(controller).marketplaceSkus(eq(""),eq("ALL"),eq("status"),eq("asc"),eq(0),isNull(),eq(25),anyMap(),isNull(),any(),any(),eq(""),eq(""));
   mvc.perform(MockMvcRequestBuilders.get("/app/marketplace-skus").param("q","4D-2PHN-6KX3").param("f_condition","NEW").param("f_channel","FBA").param("sort","price").param("direction","desc").param("page","2")).andReturn();
-  verify(controller).marketplaceSkus(eq("4D-2PHN-6KX3"),eq("ALL"),eq("price"),eq("desc"),eq(2),isNull(),eq(25),argThat(p->"NEW".equals(p.get("f_condition"))&&"FBA".equals(p.get("f_channel"))),isNull(),any(),any());
+  verify(controller).marketplaceSkus(eq("4D-2PHN-6KX3"),eq("ALL"),eq("price"),eq("desc"),eq(2),isNull(),eq(25),argThat(p->"NEW".equals(p.get("f_condition"))&&"FBA".equals(p.get("f_channel"))),isNull(),any(),any(),eq(""),eq(""));
  }
  @Test void everyExistingHandlerResolvesRequiredScalarParametersWithoutBusinessCalls()throws Exception{
   var controller=mock(MarketplaceSkuController.class);var mvc=MockMvcBuilders.standaloneSetup(controller).setViewResolvers((name,locale)->mock(View.class)).build();
@@ -42,5 +42,12 @@ class MarketplaceSkuMvcBindingTest {
   var controller=mock(MarketplaceSkuCsvController.class);var mvc=MockMvcBuilders.standaloneSetup(controller).build();
   var result=mvc.perform(MockMvcRequestBuilders.get("/app/marketplace-skus/export.csv").param("q","00001").param("f_condition","ALL").param("columns","product-details")).andReturn();
   assertThat(result.getResolvedException()).isNull();verify(controller).export(argThat(p->"00001".equals(p.get("q"))&&"ALL".equals(p.get("f_condition"))),any(),isNull());
+ }
+ @Test void savedRowCookiesReachTheFirstRequestWithoutChangingExplicitQueryBinding()throws Exception{
+  var controller=mock(MarketplaceSkuController.class);var mvc=MockMvcBuilders.standaloneSetup(controller).setViewResolvers((name,locale)->mock(View.class)).build();
+  mvc.perform(MockMvcRequestBuilders.get("/app/marketplace-skus").cookie(new jakarta.servlet.http.Cookie("nextai.table.rows.marketplace-skus","50"))).andReturn();
+  verify(controller).marketplaceSkus(eq(""),eq("ALL"),eq("status"),eq("asc"),eq(0),isNull(),eq(25),argThat(p->!p.containsKey("size")),isNull(),any(),any(),eq("50"),eq(""));
+  mvc.perform(MockMvcRequestBuilders.get("/app/marketplace-skus").param("size","100").cookie(new jakarta.servlet.http.Cookie("nextai.table.rows.marketplace-skus","50"))).andReturn();
+  verify(controller).marketplaceSkus(eq(""),eq("ALL"),eq("status"),eq("asc"),eq(0),isNull(),eq(100),argThat(p->"100".equals(p.get("size"))),isNull(),any(),any(),eq("50"),eq(""));
  }
 }

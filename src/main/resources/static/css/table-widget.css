@@ -289,6 +289,8 @@ html[data-theme=dark] .table-column-activity>button{color:#a8cbff;border-color:#
 .table-command-group .physical-count-menu-panel{position:static;width:auto;box-shadow:none;border:0;max-height:none;padding:8px 0}
 .table-search-spinner{display:none;width:16px;height:16px;border:2px solid var(--line,#dce4ee);border-top-color:var(--blue,#2869df);border-radius:50%;animation:table-search-spin .8s linear infinite;flex:none}
 .table-standard-toolbar[aria-busy=true] .table-search-spinner{display:inline-block}
+.table-navigation-loading-slot{display:inline-block!important;visibility:hidden;vertical-align:middle;margin-inline-start:6px}
+.table-standard-toolbar[aria-busy=true] .table-navigation-loading-slot:not(.table-navigation-loading-pending),.table-navigation-loading-slot.table-navigation-loading-visible{visibility:visible}
 @keyframes table-search-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.table-search-spinner{animation:none;border-style:dotted}}
 [data-table-composition] [data-tab-tone=red]{color:#ba3544}

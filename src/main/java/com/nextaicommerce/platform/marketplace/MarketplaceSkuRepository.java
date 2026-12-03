@@ -128,8 +128,16 @@ public class MarketplaceSkuRepository {
       """;
     @Transactional(readOnly=true)
     public Map<String,String> supplierConfirmationTimes(UUID tenant,UUID store){
+        return supplierConfirmationTimes(tenant,store,null);
+    }
+    @Transactional(readOnly=true)
+    public Map<String,String> supplierConfirmationTimes(UUID tenant,UUID store,List<String> keys){
+        if(keys!=null&&keys.isEmpty())return Map.of();
+        if(keys!=null&&keys.size()>10000)throw new IllegalArgumentException("Page exceeds listing budget");
+        var args=new ArrayList<Object>(List.of(tenant,store));if(keys!=null)args.addAll(keys);
+        String keyFilter=keys==null?"":" AND listing.seller_sku IN ("+String.join(",",java.util.Collections.nCopies(keys.size(),"?"))+")";
         setTenant(tenant);var out=new LinkedHashMap<String,String>();
-        jdbc.queryForList("SELECT listing.seller_sku,supplier_confirmed.confirmed_at,connection.reporting_timezone FROM amazon_listings listing JOIN marketplace_connections connection ON connection.tenant_id=listing.tenant_id AND connection.id=listing.marketplace_connection_id LEFT JOIN marketplace_sku_mappings mapping ON mapping.tenant_id=listing.tenant_id AND mapping.marketplace_connection_id=listing.marketplace_connection_id AND mapping.marketplace_sku=listing.seller_sku AND mapping.status='ACTIVE' "+SUPPLIER_CONFIRMED+" WHERE listing.tenant_id=? AND listing.marketplace_connection_id=? AND supplier_confirmed.confirmed_at IS NOT NULL",tenant,store).forEach(r->out.put(r.get("seller_sku").toString(),DateTimeFormatter.ofPattern("MM/dd/yy h:mm:ss a VV").format(((java.sql.Timestamp)r.get("confirmed_at")).toInstant().atZone(ZoneId.of(java.util.Objects.toString(r.get("reporting_timezone"),"UTC"))))));return out;
+        jdbc.queryForList("SELECT listing.seller_sku,supplier_confirmed.confirmed_at,connection.reporting_timezone FROM amazon_listings listing JOIN marketplace_connections connection ON connection.tenant_id=listing.tenant_id AND connection.id=listing.marketplace_connection_id LEFT JOIN marketplace_sku_mappings mapping ON mapping.tenant_id=listing.tenant_id AND mapping.marketplace_connection_id=listing.marketplace_connection_id AND mapping.marketplace_sku=listing.seller_sku AND mapping.status='ACTIVE' "+SUPPLIER_CONFIRMED+" WHERE listing.tenant_id=? AND listing.marketplace_connection_id=? AND supplier_confirmed.confirmed_at IS NOT NULL"+keyFilter,args.toArray()).forEach(r->out.put(r.get("seller_sku").toString(),DateTimeFormatter.ofPattern("MM/dd/yy h:mm:ss a VV").format(((java.sql.Timestamp)r.get("confirmed_at")).toInstant().atZone(ZoneId.of(java.util.Objects.toString(r.get("reporting_timezone"),"UTC"))))));return out;
     }
     private final JdbcTemplate jdbc;
     @org.springframework.beans.factory.annotation.Value("${app.amazon.fee-variance-ui-enabled:false}") private boolean feeVarianceAvailable;
@@ -147,6 +155,17 @@ public class MarketplaceSkuRepository {
     void configureEligibility(MarketplaceInventoryEligibility policy){this.eligibility=policy;}
     public MarketplaceInventoryEligibility.Batch inventoryPolicy(UUID tenant,UUID connection){
         return eligibility==null?MarketplaceInventoryEligibility.disabled():eligibility.load(tenant,connection);
+    }
+
+    /** Immutable context for one scoped page transaction; never retained across requests. */
+    public record ReadContext(UUID tenant,UUID store,MarketplaceInventoryEligibility.Batch inventory,
+            MarketplaceSkuRelationships.Batch relationships){
+        void require(UUID tenant,UUID store){
+            if(!this.tenant.equals(tenant)||!this.store.equals(store))throw new IllegalArgumentException("Page scope changed");
+        }
+    }
+    public ReadContext readContext(UUID tenant,UUID store){
+        return new ReadContext(tenant,store,inventoryPolicy(tenant,store),relationshipPolicy(tenant,store));
     }
 
     public MarketplaceSkuRepository(JdbcTemplate jdbc){this.jdbc=jdbc;}
@@ -501,8 +520,12 @@ public class MarketplaceSkuRepository {
 
     @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public SkuSummary summary(UUID tenantId,UUID connectionId){
-        setTenant(tenantId);var policy=inventoryPolicy(tenantId,connectionId);
-        var relationship=relationshipPolicy(tenantId,connectionId);
+        return summary(tenantId,connectionId,readContext(tenantId,connectionId));
+    }
+    @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public SkuSummary summary(UUID tenantId,UUID connectionId,ReadContext context){
+        context.require(tenantId,connectionId);setTenant(tenantId);var policy=context.inventory();
+        var relationship=context.relationships();
         String summarySql="""
             WITH """+policy.cte()+relationship.cte()+"""
             recent_sales AS (
@@ -574,21 +597,34 @@ public class MarketplaceSkuRepository {
     @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public SkuPage list(UUID tenantId,UUID connectionId,String search,String status,String sort,String direction,
             int requestedPage,int pageSize,Map<String,String> filters){
-        return read(tenantId,connectionId,search,status,sort,direction,requestedPage,pageSize,filters,null,null);
+        return list(tenantId,connectionId,search,status,sort,direction,requestedPage,pageSize,filters,readContext(tenantId,connectionId));
+    }
+    @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public SkuPage list(UUID tenant,UUID store,String search,String status,String sort,String direction,
+            int page,int size,Map<String,String> filters,ReadContext context){
+        context.require(tenant,store);
+        return read(tenant,store,search,status,sort,direction,page,size,filters,context,null);
     }
     public List<SkuView> exactListings(UUID tenant,UUID connection,List<String> keys,MarketplaceInventoryEligibility.Batch policy){
+        return exactListings(tenant,connection,keys,new ReadContext(tenant,connection,policy,relationshipPolicy(tenant,connection)));
+    }
+    public List<SkuView> exactListings(UUID tenant,UUID connection,List<String> keys,ReadContext context){
+        context.require(tenant,connection);
+        if(keys.isEmpty())return List.of();
         if(keys.size()>10000)throw new IllegalArgumentException("Family exceeds listing budget");
         var result=new ArrayList<SkuView>();
-        for(int i=0;i<keys.size();i+=100)result.addAll(read(tenant,connection,"","ALL","sku","asc",0,100,Map.of(),policy,keys.subList(i,Math.min(i+100,keys.size()))).rows());
+        for(int i=0;i<keys.size();i+=100)result.addAll(read(tenant,connection,"","ALL","sku","asc",0,100,Map.of(),context,keys.subList(i,Math.min(i+100,keys.size()))).rows());
         return result;
     }
     private SkuPage read(UUID tenantId,UUID connectionId,String search,String status,String sort,String direction,
-            int requestedPage,int pageSize,Map<String,String> filters,MarketplaceInventoryEligibility.Batch provided,List<String> exact){
+            int requestedPage,int pageSize,Map<String,String> filters,ReadContext context,List<String> exact){
         if(!feeVarianceAvailable&&filters.containsKey("f_fee_variance"))throw new IllegalArgumentException("Fee variance is not enabled");
         var smart=MarketplaceSkuFilters.parse(filters);
-        var relationship=relationshipPolicy(tenantId,connectionId);
-        setTenant(tenantId);var policy=provided==null?inventoryPolicy(tenantId,connectionId):provided;String query=search==null?"":search.trim();String filter=normalizeStatus(status);
+        context.require(tenantId,connectionId);var relationship=context.relationships();
+        setTenant(tenantId);var policy=context.inventory();String query=search==null?"":search.trim();String filter=normalizeStatus(status);
         int size=Math.max(25,Math.min(pageSize,200));int page=Math.max(requestedPage,0);int offset=page*size;
+        String exactSales=exact==null?"":" AND item.seller_sku IN ("+String.join(",",java.util.Collections.nCopies(exact.size(),"?"))+")";
+        String exactRows=exact==null?"":" AND listing.seller_sku IN ("+String.join(",",java.util.Collections.nCopies(exact.size(),"?"))+")";
         String sql="""
             WITH """+policy.cte()+relationship.cte()+"""
             sales_by_sku AS (
@@ -606,6 +642,7 @@ public class MarketplaceSkuRepository {
               WHERE item.tenant_id=? AND item.marketplace_connection_id=?
                 AND orders.purchase_date>=now()-interval '28 days' AND orders.purchase_date<=now()
                 AND upper(coalesce(orders.order_status,'')) NOT IN ('CANCELLED','CANCELED')
+            """+exactSales+"""
               GROUP BY item.tenant_id,item.marketplace_connection_id,item.seller_sku
             ), sku_rows AS (
               SELECT listing.seller_sku,listing.asin,listing.item_name,listing.image_url,listing.listing_status,
@@ -692,7 +729,7 @@ public class MarketplaceSkuRepository {
                   LIMIT 1
               ) inventory_plan ON true
               WHERE listing.tenant_id=? AND listing.marketplace_connection_id=?
-            """+("1".equals(filters.get("f_fee_variance"))?" AND EXISTS(SELECT 1 FROM amazon_fee_comparisons fv WHERE fv.tenant_id=listing.tenant_id AND fv.marketplace_connection_id=listing.marketplace_connection_id AND fv.marketplace_id=listing.marketplace_id AND fv.seller_sku=listing.seller_sku AND fv.state IN ('HIGHER','LOWER'))":"")+"""
+            """+exactRows+("1".equals(filters.get("f_fee_variance"))?" AND EXISTS(SELECT 1 FROM amazon_fee_comparisons fv WHERE fv.tenant_id=listing.tenant_id AND fv.marketplace_connection_id=listing.marketplace_connection_id AND fv.marketplace_id=listing.marketplace_id AND fv.seller_sku=listing.seller_sku AND fv.state IN ('HIGHER','LOWER'))":"")+"""
             )
             SELECT *,count(*) over() filtered_total FROM sku_rows
             WHERE (?='' OR seller_sku ILIKE '%'||?||'%' OR coalesce(asin,'') ILIKE '%'||?||'%'
@@ -702,7 +739,11 @@ public class MarketplaceSkuRepository {
               AND (?='ALL' OR operational_status=? OR (?='DELETED' AND operational_status='REMOVED') OR (?='UNMAPPED' AND mapped_product IS NULL AND inventory_kind<>'PARENT') OR (?='BUY_BOX_LOST' AND """+BUY_BOX_LOST_PREDICATE+"""
                    ))
             """+" AND "+smart.sql()+(exact==null?"":" AND seller_sku IN ("+String.join(",",java.util.Collections.nCopies(exact.size(),"?"))+")")+" ORDER BY CASE WHEN operational_status='DELETED' THEN 1 ELSE 0 END, "+orderClause(sort,direction)+" LIMIT ? OFFSET ?";
-        List<Object> parameters=new ArrayList<>(List.of(tenantId,connectionId,tenantId,connectionId,query,query,query,query,query,query,query,filter,filter,filter,filter,filter));
+        List<Object> parameters=new ArrayList<>(List.of(tenantId,connectionId));
+        if(exact!=null)parameters.addAll(exact);
+        parameters.add(tenantId);parameters.add(connectionId);
+        if(exact!=null)parameters.addAll(exact);
+        parameters.addAll(List.of(query,query,query,query,query,query,query,filter,filter,filter,filter,filter));
         if(relationship.json()!=null)parameters.addFirst(relationship.json());
         if(policy.json()!=null)parameters.addFirst(policy.json());
         parameters.addAll(smart.args());if(exact!=null)parameters.addAll(exact);parameters.add(size);parameters.add(offset);
@@ -717,7 +758,7 @@ public class MarketplaceSkuRepository {
                 rs.getTimestamp(37)==null?null:rs.getTimestamp(37).toInstant()),rs.getLong("filtered_total")},parameters.toArray());
         long total=raw.isEmpty()?0:(long)raw.getFirst()[1];
         List<SkuView> rows=raw.stream().map(row->(SkuView)row[0]).toList();
-        if(total>0&&offset>=total){page=Math.max(0,(int)((total-1)/size));return read(tenantId,connectionId,query,filter,sort,direction,page,size,filters,policy,exact);}
+        if(total>0&&offset>=total){page=Math.max(0,(int)((total-1)/size));return read(tenantId,connectionId,query,filter,sort,direction,page,size,filters,context,exact);}
         return new SkuPage(rows,total,page,size);
     }
 

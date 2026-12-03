@@ -14,7 +14,7 @@ class MarketplaceSkuFamiliesTest {
   var decisions=Map.of("P",new MarketplaceInventoryEligibility.Decision("P","US","PARENT",false,"VERIFIED",State.PARENT),"000C",new MarketplaceInventoryEligibility.Decision("000C","US","ELIGIBLE",true,"VERIFIED",State.CHILD),"UNKNOWN",new MarketplaceInventoryEligibility.Decision("UNKNOWN","US","UNRESOLVED",false,"MISSING",State.UNKNOWN));
   var batch=new MarketplaceInventoryEligibility.Batch(decisions,"[]",Instant.now());
   when(jdbc.query(anyString(),any(RowMapper.class),any(Object[].class))).thenAnswer(call->{assertThat((String)call.getArgument(0)).contains("tenant_id=? AND marketplace_connection_id=?","direction='PARENT_OF'");assertThat(Arrays.copyOfRange(call.getArguments(),2,call.getArguments().length)).containsExactly(tenant,store,"P");return List.of(List.of("P","000C","US"),List.of("P","UNKNOWN","US"),List.of("P","000C","CA"));});
-  when(listings.exactListings(tenant,store,List.of("000C"),batch)).thenReturn(List.of(c));
+  when(listings.exactListings(eq(tenant),eq(store),eq(List.of("000C")),any(MarketplaceSkuRepository.ReadContext.class))).thenReturn(List.of(c));
   assertThat(new MarketplaceSkuFamilies(jdbc,listings).load(tenant,store,List.of(p),batch)).containsExactlyEntriesOf(Map.of("P",List.of(c)));
  }
 }

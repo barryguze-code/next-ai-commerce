@@ -10,7 +10,7 @@ const normalize=value=>String(value??'').replace(/\s+/g,' ').trim();
 const csvCell=(value,numeric=false)=>{let text=normalize(value);if(!(numeric&&/^-?\d+(?:\.\d+)?$/.test(text))&&/^[=+\-@\t\r]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"'};
 // Existing GET navigation keeps domain initialization and authorization server-owned.
 function bindServerSearch(input){
- if(input.dataset.liveSearch)return;input.dataset.liveSearch='true';let timer,composing=false,navigating='';
+ if(input.dataset.liveSearch)return;input.dataset.liveSearch='true';const delay=input.dataset.searchDelay==='500'?500:300;let timer,composing=false,navigating='';
  const form=input.form,key='nextai.table.search-focus.'+location.pathname;
  try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');sessionStorage.removeItem(key);if(saved&&saved.q===(new URL(location.href).searchParams.get(input.name||'q')||'')){const restore=()=>{if(!input.isConnected)return;input.focus({preventScroll:true});input.setSelectionRange(saved.start,saved.end);window.scrollTo(0,saved.y||0)};if(document.readyState==='complete')requestAnimationFrame(restore);else window.addEventListener('load',()=>requestAnimationFrame(restore),{once:true});}}catch{}
  const flush=()=>{clearTimeout(timer);if(composing)return;
@@ -22,20 +22,23 @@ function bindServerSearch(input){
   next.searchParams.delete('page');next.searchParams.delete('goToPage');
   if(next.href===navigating)return;navigating=next.href;
   try{sessionStorage.setItem(key,JSON.stringify({q:value,start:input.selectionStart,end:input.selectionEnd,y:window.scrollY}));}catch{}
-  const toolbar=input.closest('.table-standard-toolbar');toolbar?.setAttribute('aria-busy','true');input.setAttribute('aria-busy','true');
+  const toolbar=input.closest('.table-standard-toolbar');if(!(window.NextAiTableNavigationLoading&&location.pathname==='/app/marketplace-skus')){toolbar?.setAttribute('aria-busy','true');input.setAttribute('aria-busy','true');}
   document.dispatchEvent(new CustomEvent('table:search-navigation',{detail:{url:next.pathname+next.search}}));location.assign(next.href);
  };
- const schedule=()=>{clearTimeout(timer);if(!composing)timer=setTimeout(flush,300)};
+ document.addEventListener('table:read-navigation-cancelled',event=>{if(event.detail?.path!==location.pathname||event.detail.input&&event.detail.input!==input)return;clearTimeout(timer);navigating='';input.removeAttribute('aria-busy');input.closest('.table-standard-toolbar')?.removeAttribute('aria-busy');});
+ window.addEventListener('pagehide',()=>clearTimeout(timer));
+ const schedule=()=>{clearTimeout(timer);if(!composing)timer=setTimeout(flush,delay)};
  input.addEventListener('input',schedule);input.addEventListener('compositionstart',()=>{composing=true;clearTimeout(timer)});input.addEventListener('compositionend',()=>{composing=false;schedule()});
  form?.addEventListener('submit',event=>{event.preventDefault();flush()});
  window.addEventListener('pageshow',()=>{input.removeAttribute('aria-busy');input.closest('.table-standard-toolbar')?.removeAttribute('aria-busy');navigating=''});
 }
 // Move original controls, retaining listeners, form ownership and permission decisions.
 function bindClientSearch(input,toolbar){
- if(input.dataset.compositionSearch)return;input.dataset.compositionSearch='true';let timer,composing=false,replaying=false;
+ if(input.dataset.compositionSearch)return;input.dataset.compositionSearch='true';const delay=input.dataset.searchDelay==='500'?500:300;let timer,composing=false,replaying=false;
  const flush=()=>{clearTimeout(timer);if(composing)return;toolbar.setAttribute('aria-busy','true');replaying=true;input.dispatchEvent(new Event('input',{bubbles:true}));replaying=false;requestAnimationFrame(()=>toolbar.removeAttribute('aria-busy'))};
- input.addEventListener('input',event=>{if(replaying)return;event.stopImmediatePropagation();clearTimeout(timer);if(!composing)timer=setTimeout(flush,300)},true);
- input.addEventListener('compositionstart',()=>{composing=true;clearTimeout(timer)});input.addEventListener('compositionend',()=>{composing=false;clearTimeout(timer);timer=setTimeout(flush,300)});
+ input.addEventListener('input',event=>{if(replaying)return;event.stopImmediatePropagation();clearTimeout(timer);if(!composing)timer=setTimeout(flush,delay)},true);
+ input.addEventListener('compositionstart',()=>{composing=true;clearTimeout(timer)});input.addEventListener('compositionend',()=>{composing=false;clearTimeout(timer);timer=setTimeout(flush,delay)});
+ input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing&&!composing){event.preventDefault();flush()}},true);
  input.form?.addEventListener('submit',event=>{event.preventDefault();event.stopImmediatePropagation();flush()},true);
 }
 // Accepted row-action presentation; original nodes retain listeners, fields and counts.
@@ -395,11 +398,11 @@ const filterControl=document.createElement('div');filterControl.className='table
     const page=serverPager.dataset.page!==undefined?Number(serverPager.dataset.page)+1:Number(oldJump?.value)||1;
     const pages=Number(serverPager.dataset.pageMax)||Number(oldJump?.dataset.pageMax)||1;
     const size=Number(serverPager.dataset.pageSize)||Number(new URL(location.href).searchParams.get('size'))||25;
-    if(hasPreference&&size!==preferredSize){const url=new URL(location.href);url.searchParams.set('size',String(preferredSize));url.searchParams.set('page','0');url.searchParams.delete('goToPage');location.replace(url);return;}
+    if(hasPreference&&size!==preferredSize&&!['marketplace-skus','shopify-marketplace-skus'].includes(root.dataset.tableWidget)){const url=new URL(location.href);url.searchParams.set('size',String(preferredSize));url.searchParams.set('page','0');url.searchParams.delete('goToPage');location.replace(url);return;}
     const summary=serverPager.firstElementChild,nav=document.createElement('nav');
     if(summary){const label=summary.querySelector('span')||summary;label.textContent=paginationTotal(label.textContent,root.dataset.tableWidget);}
     serverPager.replaceChildren(...(summary?[summary]:[]),nav);
-    const navigate=(page,size)=>{const url=new URL(location.href);url.searchParams.set('size',String(size));url.searchParams.set('page',String(page-1));url.searchParams.delete('goToPage');location.assign(url)};
+    const navigate=(page,size)=>{if(location.pathname==='/app/marketplace-skus')window.NextAiTableNavigationLoading?.begin(serverPager);const url=new URL(location.href);url.searchParams.set('size',String(size));url.searchParams.set('page',String(page-1));url.searchParams.delete('goToPage');location.assign(url)};
     paginationControls(nav,value=>{
       const anchor=pageSizeAnchor(serverRows()),absolute=(page-1)*size+anchor.index,nextPage=Math.floor(absolute/value)+1;
       const next=new URL(location.href);next.searchParams.set('size',String(value));next.searchParams.set('page',String(nextPage-1));next.searchParams.delete('goToPage');
@@ -447,7 +450,7 @@ const filterControl=document.createElement('div');filterControl.className='table
     // that row changes, instead of cloning every cell on every keystroke.
     if(!saved.query&&!Object.values(saved.filters).some(Boolean))return true;
     let data=searchValues.get(row);if(!data){data=values(root,row,cols);searchValues.set(row,data);}
-    return (!saved.query||data.join(' ').toLowerCase().includes(saved.query.toLowerCase()))&&cols.every((col,index)=>filterMatch(data[index],saved.filters[col.id]));
+    return (!saved.query||(data.join(' ')+' '+(row.dataset.searchText||'')).toLowerCase().includes(saved.query.toLowerCase()))&&cols.every((col,index)=>filterMatch(data[index],saved.filters[col.id]));
   }
   function domainVisible(row){
     // FBA child collapse is disclosure state, not a search/filter/export exclusion.

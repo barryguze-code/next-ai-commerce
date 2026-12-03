@@ -37,6 +37,7 @@ async function fixture(width,theme,optional=false,height=900){
  await page.route('**/*',route=>{const u=new URL(route.request().url());
   if(u.hostname!=='marketplace-fixture.test')return route.abort();
   if(/^\/(css|js|images)\//.test(u.pathname)){const file=path.join(base,u.pathname);return fs.existsSync(file)?route.fulfill({path:file}):route.fulfill({status:404,body:''});}
+  if(u.pathname==='/app/marketplace-skus/family')return route.fulfill({contentType:'text/html',body:fs.readFileSync(out+'/family.html','utf8')});
   if(u.pathname==='/app/marketplace-skus')return route.fulfill({contentType:'text/html',body:fs.readFileSync(out+'/marketplace.html','utf8').replace('<html','<html data-theme="'+theme+'"')});
   if(u.pathname==='/app/inventory/profit')return route.fulfill({contentType:'application/json',body:'{}'});
   if(u.pathname.startsWith('/app/table-filters/'))return route.fulfill({contentType:'application/json',body:'[]'});

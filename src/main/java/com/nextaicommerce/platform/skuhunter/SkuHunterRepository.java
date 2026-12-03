@@ -21,6 +21,7 @@ public class SkuHunterRepository {
  public SkuHunterRepository(JdbcTemplate jdbc,CollaborationRepository conversations,SkuHunterEligibility eligibility,SkuHunterEstimates estimates){this(jdbc,conversations,eligibility);this.estimates=estimates;}
  @Transactional(readOnly=true)
  public List<SkuHunterEstimates.Group> groups(UUID tenant,UUID store,String market){return estimates.groups(tenant,store,list(tenant,store,market));}
+ public List<SkuHunterEstimates.Group> summaryGroups(UUID tenant,UUID store,String market){return estimates.groups(tenant,store,list(tenant,store,market),false);}
  @Transactional(readOnly=true)
  public SkuHunterEstimates.Row estimate(UUID tenant,UUID store,String market,UUID batch,UUID candidate){return groups(tenant,store,market).stream().filter(g->g.batch().id().equals(batch)).flatMap(g->g.items().stream()).filter(r->r.candidate().id().equals(candidate)).findFirst().orElseThrow(()->new IllegalArgumentException("Candidate not available for this store"));}
  private void scope(UUID tenant){jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenant.toString());}

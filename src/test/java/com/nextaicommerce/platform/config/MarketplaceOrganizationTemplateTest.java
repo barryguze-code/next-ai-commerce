@@ -19,6 +19,9 @@ class MarketplaceOrganizationTemplateTest {
   c.setVariable("selectedAccountName","KARACA");c.setVariable("selectedAccountInitials","K");
   c.setVariable("selectedStore",new com.nextaicommerce.platform.web.WorkspaceAccessRepository.ConnectionView(UUID.randomUUID(),UUID.randomUUID(),"KARACA","KARACA","AMAZON","fixture","ATVPDKIKX0DER","Amazon US","US","ACTIVE",Instant.parse("2026-10-22T15:56:00Z"),true));
   c.setVariable("listingSync",new com.nextaicommerce.platform.sync.AmazonManualListingSync.Availability(false,"Amazon SKU sync is queued or running. Refresh to see updated listings.",true,Instant.parse("2026-10-20T21:11:00Z")));
+  var access=new org.springframework.ui.ExtendedModelMap();
+  com.nextaicommerce.platform.web.PageController.addAccessModel(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("fixture@example.invalid","",List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_VIEWER"))),access);
+  c.setVariables(access.asMap());
   String html=engine.process("marketplace-skus",c);
   assertThat(html.split("data-family-heading",-1)).hasSize(3);assertThat(html).contains("Parent SKU","Parent ASIN","Condition","All conditions");
   assertThat(html).doesNotContain("data-sku=\"000PARENT","Associated child variations","sku-parent-label");

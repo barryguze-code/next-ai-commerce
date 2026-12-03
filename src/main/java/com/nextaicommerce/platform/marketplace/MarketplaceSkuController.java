@@ -14,6 +14,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -63,7 +64,9 @@ public class MarketplaceSkuController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(required = false) Integer goToPage,
             @RequestParam(defaultValue = com.nextaicommerce.platform.web.TablePaging.DEFAULT_PARAMETER) int size,
-            @RequestParam java.util.Map<String,String> filters, Authentication authentication, HttpSession session, Model model) {
+            @RequestParam java.util.Map<String,String> filters, Authentication authentication, HttpSession session, Model model,
+            @CookieValue(name="nextai.table.rows.marketplace-skus",defaultValue="") String amazonRows,
+            @CookieValue(name="nextai.table.rows.shopify-marketplace-skus",defaultValue="") String shopifyRows) {
         if (!PageController.addTenantModel(session, model)) return "redirect:/app/select-account";
         PageController.addAccessModel(authentication, model);
         model.addAttribute("query", q == null ? "" : q.trim());
@@ -99,7 +102,7 @@ public class MarketplaceSkuController {
                 if(!java.util.Set.of("ALL","ACTIVE","DRAFT","ARCHIVED","UNLISTED","UNMAPPED").contains(nativeStatus))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,"Unsupported Shopify product status.");
                 model.addAttribute("shopifyStatuses",java.util.List.of("ALL","ACTIVE","DRAFT","ARCHIVED","UNLISTED","UNMAPPED"));model.addAttribute("shopifyCatalogEnabled",true);model.addAttribute("shopifyJob",shopifyJobs.status(tenantId,connectionId));
                 model.addAttribute("selectedStatus",nativeStatus);model.addAttribute("selectedSort",nativeSort);
-                var shopifyPage=shopifySkus.list(tenantId,connectionId,q,nativeStatus,nativeSort,direction,goToPage==null?page:Math.max(0,goToPage-1),com.nextaicommerce.platform.web.TablePaging.size(size));
+                var shopifyPage=shopifySkus.list(tenantId,connectionId,q,nativeStatus,nativeSort,direction,goToPage==null?page:Math.max(0,goToPage-1),com.nextaicommerce.platform.web.TablePaging.preferred(size,filters.containsKey("size"),shopifyRows));
                 var parts=shopifySkus.componentBatch(tenantId,connectionId,shopifyPage.rows().stream().map(ShopifySkuRepository.Row::id).toList());
                 model.addAttribute("shopifyPage",shopifyPage);model.addAttribute("shopifyComponents",parts);model.addAttribute("shopifyAvailability",shopifySkus.availabilityBatch(tenantId,connectionId,shopifyPage.rows().stream().map(ShopifySkuRepository.Row::id).toList()));
                 boolean orderReads=shopifyOrders!=null&&shopifyOrders.enabled();
@@ -132,23 +135,25 @@ public class MarketplaceSkuController {
         model.addAttribute("inventoryStore",connectionId);
         model.addAttribute("canRefreshFbaInventory",maySync(tenantId,connectionId,authentication));
         model.addAttribute("selectedStatus", normalizedStatus);
-        var policy=skus.inventoryPolicy(tenantId,connectionId);
+        var readContext=skus.readContext(tenantId,connectionId);
+        var policy=readContext.inventory();
         model.addAttribute("inventoryDecisions",policy.decisions());
-        model.addAttribute("summary", skus.summary(tenantId, connectionId));
+        model.addAttribute("summary", skus.summary(tenantId, connectionId,readContext));
         model.addAttribute("insights", skus.insights(tenantId, connectionId));
         int requestedPage=goToPage==null?page:Math.max(0,goToPage-1);
         var skuPage=skus.list(tenantId, connectionId, q, normalizedStatus,
-            normalizeSort(sort),"desc".equalsIgnoreCase(direction)?"desc":"asc",requestedPage, com.nextaicommerce.platform.web.TablePaging.size(size),filters);
-        model.addAttribute("skuPage",skuPage);model.addAttribute("supplierConfirmationTimes",skus.supplierConfirmationTimes(tenantId,connectionId));
-        var relationships=skus.relationshipPolicy(tenantId,connectionId);
+            normalizeSort(sort),"desc".equalsIgnoreCase(direction)?"desc":"asc",requestedPage, com.nextaicommerce.platform.web.TablePaging.preferred(size,filters.containsKey("size"),amazonRows),filters,readContext);
+        model.addAttribute("skuPage",skuPage);
+        var relationships=readContext.relationships();
         model.addAttribute("parentContexts",relationships.children());
         model.addAttribute("emptyParentContext",skuPage.total()==0?relationships.exactParent(q):null);
-        var familyRows=families==null?java.util.Map.<String,List<MarketplaceSkuRepository.SkuView>>of():families.load(tenantId,connectionId,skuPage.rows(),policy);
-        model.addAttribute("familyRows",familyRows);
-        var contextRows=new java.util.LinkedHashMap<String,MarketplaceSkuRepository.SkuView>();
-        skuPage.rows().forEach(r->contextRows.put(r.sellerSku(),r));familyRows.values().forEach(rows->rows.forEach(r->contextRows.put(r.sellerSku(),r)));
-        var contextList=List.copyOf(contextRows.values());
-
+        var contextList=skuPage.rows();
+        populateAmazonRows(tenantId,connectionId,policy,contextList,authentication,model);
+        return "marketplace-skus";
+    }
+    private void populateAmazonRows(UUID tenantId,UUID connectionId,MarketplaceInventoryEligibility.Batch policy,
+            List<MarketplaceSkuRepository.SkuView> contextList,Authentication authentication,Model model){
+        model.addAttribute("supplierConfirmationTimes",skus.supplierConfirmationTimes(tenantId,connectionId,contextList.stream().map(MarketplaceSkuRepository.SkuView::sellerSku).toList()));
         var allStock=new java.util.LinkedHashMap<String,com.nextaicommerce.platform.fba.FbaReadRepository.Stock>();
         var stockKeys=contextList.stream().filter(MarketplaceSkuRepository.SkuView::fba).map(MarketplaceSkuRepository.SkuView::sellerSku).toList();
         for(int i=0;i<stockKeys.size();i+=1000)allStock.putAll(fba.stocks(tenantId,connectionId,stockKeys.subList(i,Math.min(i+1000,stockKeys.size()))));
@@ -172,7 +177,29 @@ public class MarketplaceSkuController {
             contextList.stream().map(MarketplaceSkuRepository.SkuView::sellerSku).toList()));
         model.addAttribute("vendors",Boolean.TRUE.equals(model.asMap().get("canEditCatalog"))
             ?catalog.listVendorChoices(tenantId):List.of());
-        return "marketplace-skus";
+    }
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    @GetMapping("/app/marketplace-skus/family")
+    String family(@RequestParam UUID account,@RequestParam UUID store,@RequestParam String sku,
+            Authentication authentication,HttpSession session,Model model,jakarta.servlet.http.HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        UUID tenant=requiredTenant(session),connection=requiredAmazonConnection(tenant,session);
+        if(!tenant.equals(account)||!connection.equals(store)||sku.isBlank()||sku.length()>250)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Store changed. Reopen this family.");
+        boolean admin=authentication!=null&&authentication.getAuthorities().stream().anyMatch(a->"ROLE_PLATFORM_ADMIN".equals(a.getAuthority()))
+            &&workspace.isCurrentPlatformAdmin(authentication.getName());
+        if(authentication==null||workspace.listAccountOptions(authentication.getName(),admin).stream()
+            .filter(a->a.id().equals(tenant)).flatMap(a->a.stores().stream()).noneMatch(s->s.id().equals(store)&&"AMAZON".equals(s.channel())))
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
+        if(!PageController.addTenantModel(session,model))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT);
+        PageController.addAccessModel(authentication,model);
+        var context=skus.readContext(tenant,connection);
+        var rows=families==null?List.<MarketplaceSkuRepository.SkuView>of():families.family(tenant,connection,sku,context);
+        model.addAttribute("familyKey","family-"+java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(sku.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        model.addAttribute("familyChildren",rows);model.addAttribute("inventoryDecisions",context.inventory().decisions());
+        model.addAttribute("parentContexts",context.relationships().children());model.addAttribute("inventoryStore",connection);
+        populateAmazonRows(tenant,connection,context.inventory(),rows,authentication,model);
+        return "marketplace-skus :: familyContent";
     }
     private static class SetHolder {static final java.util.Set<String> SHOPIFY_SORTS=java.util.Set.of("listing","sku","status","price","date","mapping");}
 

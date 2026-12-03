@@ -1,0 +1,4 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync('src/main/resources/static/js/table-data-tools.js','utf8'),a=source.indexOf('  function matches(row)'),b=source.indexOf('  function domainVisible',a),code=source.slice(a,b);
+function matches(query,filters={}){return vm.runInNewContext(code+'\nmatches(row);',{row:{dataset:{searchText:'000-CHILD Ziti'}},saved:{query,filters},searchValues:new WeakMap(),root:{},cols:[{id:'title'}],values:()=>['Parent family'],filterMatch:(value,filter)=>!filter||value.includes(filter)});}
+test('global search includes deferred child metadata without adding it to column values',()=>{assert.equal(matches('000-child'),true);assert.equal(matches('ziti'),true);assert.equal(matches('parent'),true);assert.equal(matches('unrelated'),false);assert.equal(matches('',{title:'000-CHILD'}),false);});

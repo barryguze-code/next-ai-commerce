@@ -36,7 +36,8 @@ public class SkuHunterEstimates {
  static SkuHunterEstimate.Result currentRatePlanning(BigDecimal unit,Integer pack,BigDecimal shipping,BigDecimal extras,BigDecimal markup,String feePolicy,BigDecimal rate,boolean cold){return SkuHunterEstimate.planningScenario(new SkuHunterEstimate.Inputs(unit,pack,shipping,extras==null?BigDecimal.ZERO:extras,markup,feePolicy,rate,false,false,cold,false));}
  private final JdbcTemplate jdbc;private final PackingPackageNames names;private final ProfitCostRepository costs;private final ObjectMapper json;
  public SkuHunterEstimates(JdbcTemplate jdbc,PackingPackageNames names,ProfitCostRepository costs,ObjectMapper json){this.jdbc=jdbc;this.names=names;this.costs=costs;this.json=json;}
- public List<Group> groups(UUID tenant,UUID store,List<SkuHunterRepository.Batch> batches){
+ public List<Group> groups(UUID tenant,UUID store,List<SkuHunterRepository.Batch> batches){return groups(tenant,store,batches,true);}
+ public List<Group> groups(UUID tenant,UUID store,List<SkuHunterRepository.Batch> batches,boolean savedImageDetails){
   var facts=jdbc.queryForList("""
    SELECT c.id,c.category,c.base_product_key,coalesce(CASE WHEN uploaded.account_catalog_item_id IS NOT NULL THEN '/app/catalog/products/'||c.account_item_id||'/image' END,nullif(btrim(c.image_url),'')) image_url,k.*,p.markup_rate,p.source_reference policy_source,p.approved_at,
    EXISTS(SELECT 1 FROM catalog_product_facts dietary JOIN account_catalog_items mapped ON mapped.global_product_id=dietary.global_product_id AND mapped.tenant_id=c.tenant_id AND mapped.id=c.account_item_id
@@ -51,7 +52,7 @@ public class SkuHunterEstimates {
    WHERE c.tenant_id=? AND c.marketplace_connection_id=? ORDER BY c.batch_id,c.sort_order,c.id LIMIT 2001
    """,tenant,store);
   if(facts.size()>2000)throw new IllegalArgumentException("Narrow the candidate estimate set");
-  var savedImages=SkuHunterImages.load(jdbc,json,tenant,store);
+  var savedImages=savedImageDetails?SkuHunterImages.load(jdbc,json,tenant,store):Map.<UUID,SkuHunterImages.Reference>of();
   var byId=new HashMap<UUID,Map<String,Object>>();for(var f:facts)byId.put((UUID)f.get("id"),f);
   var choices=facts.stream().anyMatch(f->f.get("package_names")!=null&&!f.get("package_names").toString().equals("[]"))?names.choices(tenant,costs.rates(tenant),LocalDate.now(ZoneId.of("America/Los_Angeles"))):List.<PackingPackageNames.Choice>of();
   var output=new ArrayList<Group>();
