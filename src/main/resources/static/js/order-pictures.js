@@ -42,6 +42,7 @@
    const amazon=entry('Sync from Amazon','Use the latest image for this SKU’s ASIN','spark',()=>save('/amazon'));amazon.querySelector('.order-picture-symbol').textContent='a';amazon.querySelector('.order-picture-symbol').classList.add('order-picture-amazon');
   }
   const actions=[];
+  if(!editing&&stage.dataset.supplierVirtual==='true')entry('Supplier history','Review virtual commitments and receiving','document',()=>{close(false);window.NextAiSupplierInventory?.orderHistory(stage);});
   if(!editing&&stage.dataset.canEdit==='true'){
    actions.push(entry('SKU mapping',stage.dataset.mapping==='MAPPED'?'Review catalogue products and quantities':'Choose catalogue products',stage.dataset.mapping==='MAPPED'?'mapping':'unmapped',()=>{close(false);window.openOrderMapping(stage);}));
    if(stage.dataset.mapping==='MAPPED')actions.push(entry('Adjust inventory','Review mapped stock for this order','inventory',()=>{close(false);window.openOrderInventoryAdjustment(stage);}));

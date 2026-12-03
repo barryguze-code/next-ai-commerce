@@ -24,6 +24,7 @@ import com.nextaicommerce.platform.marketplace.MarketplaceSkuAutoMapper;
 public class AmazonReportNormalizer {
     private final JdbcTemplate jdbc; private final TransactionTemplate transactions; private final ObjectMapper json;
     private final MarketplaceSkuAutoMapper skuMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.supplierinventory.SupplierInventoryRepository supplierInventory;
     private com.nextaicommerce.platform.fees.AmazonFeeEvidence feeEvidence;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     void configureFeeEvidence(com.nextaicommerce.platform.fees.AmazonFeeEvidence value){feeEvidence=value;}
@@ -192,6 +193,7 @@ public class AmazonReportNormalizer {
     }
 
     private long listings(AmazonSyncStore.Job job,String text){
+        if(supplierInventory!=null)supplierInventory.lock(job.tenantId());
         Parsed report=parse(text);long count=0;
         // Listing reports commonly omit currency; use only the job's trusted marketplace.
         String marketplaceCurrency=jdbc.query("SELECT currency_code FROM marketplace_definitions WHERE channel='AMAZON' AND marketplace_identifier=?",
@@ -230,6 +232,7 @@ public class AmazonReportNormalizer {
             count++;
         }
         skuMapper.mapConnection(job.tenantId(),job.connectionId());
+        if(supplierInventory!=null)supplierInventory.enrollStore(job.tenantId(),job.connectionId(),job.marketplaceId());
         return count;
     }
 

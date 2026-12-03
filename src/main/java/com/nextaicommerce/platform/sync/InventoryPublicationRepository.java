@@ -41,17 +41,18 @@ public class InventoryPublicationRepository {
    """+LOCAL_MAPPING_AVAILABILITY+"""
    WHERE listing.tenant_id=? AND connection.channel='AMAZON' AND connection.status='ACTIVE'
      AND upper(coalesce(listing.fulfillment_channel,'')) IN ('MFN','FBM','DEFAULT','MERCHANT')
+     AND NOT EXISTS(SELECT 1 FROM supplier_inventory_bindings owner WHERE owner.tenant_id=listing.tenant_id AND owner.marketplace_connection_id=listing.marketplace_connection_id AND owner.marketplace_id=listing.marketplace_id AND owner.seller_sku=listing.seller_sku AND owner.owns_quantity)
      AND EXISTS(SELECT 1 FROM dirty_items dirty WHERE
        (dirty.item_id='00000000-0000-0000-0000-000000000000' OR dirty.item_id=mapping.account_catalog_item_id OR EXISTS(
          SELECT 1 FROM marketplace_sku_mapping_components component WHERE component.tenant_id=mapping.tenant_id AND component.marketplace_sku_mapping_id=mapping.id AND component.account_catalog_item_id=dirty.item_id)))
    ON CONFLICT(tenant_id,connection_id,marketplace_id,seller_sku) DO UPDATE
      SET desired_quantity=excluded.desired_quantity,revision=inventory_publications.revision+1,status='PENDING',attempts=0,
        next_attempt_at=now(),last_error=NULL,updated_at=now()
-     WHERE inventory_publications.desired_quantity<>excluded.desired_quantity OR inventory_publications.status='DISABLED'
+     WHERE inventory_publications.quantity_source='WAREHOUSE' AND (inventory_publications.desired_quantity<>excluded.desired_quantity OR inventory_publications.status='DISABLED')
    """,dirtyIds,tenant);
   jdbc.update("""
    UPDATE inventory_publications p SET status='DISABLED',last_error='Listing missing, connection inactive, or not explicitly seller fulfilled.'
-   WHERE p.tenant_id=? AND NOT EXISTS(SELECT 1 FROM amazon_listings l JOIN marketplace_connections c ON c.tenant_id=l.tenant_id AND c.id=l.marketplace_connection_id
+   WHERE p.tenant_id=? AND p.quantity_source='WAREHOUSE' AND NOT EXISTS(SELECT 1 FROM amazon_listings l JOIN marketplace_connections c ON c.tenant_id=l.tenant_id AND c.id=l.marketplace_connection_id
      WHERE l.tenant_id=p.tenant_id AND l.marketplace_connection_id=p.connection_id AND l.marketplace_id=p.marketplace_id AND l.seller_sku=p.seller_sku
        AND c.status='ACTIVE' AND c.channel='AMAZON' AND upper(coalesce(l.fulfillment_channel,'')) IN ('MFN','FBM','DEFAULT','MERCHANT'))
    """,tenant);
@@ -129,7 +130,9 @@ public class InventoryPublicationRepository {
    SELECT p.*,c.seller_identifier FROM inventory_publications p
    JOIN eligible_connections c ON c.tenant_id=p.tenant_id AND c.id=p.connection_id
    CROSS JOIN request input CROSS JOIN shopify_freshness freshness
-   WHERE p.tenant_id=input.tenant_id AND NOT EXISTS(SELECT 1 FROM inventory_publication_dirty d WHERE d.tenant_id=input.tenant_id)
+   WHERE p.tenant_id=input.tenant_id AND p.quantity_source='WAREHOUSE'
+     AND NOT EXISTS(SELECT 1 FROM supplier_inventory_bindings owner WHERE owner.tenant_id=p.tenant_id AND owner.marketplace_connection_id=p.connection_id AND owner.marketplace_id=p.marketplace_id AND owner.seller_sku=p.seller_sku AND owner.owns_quantity)
+     AND NOT EXISTS(SELECT 1 FROM inventory_publication_dirty d WHERE d.tenant_id=input.tenant_id)
      AND p.status NOT IN ('DISABLED','DRY_RUN') AND p.next_attempt_at<=now()
      AND (input.skus='' OR p.seller_sku=ANY(string_to_array(input.skus,',')))
      AND (input.exact_sku IS NULL OR p.seller_sku=input.exact_sku)
@@ -156,5 +159,5 @@ public class InventoryPublicationRepository {
    state,attempts,delay,error,observed,p.tenant,p.connection,p.marketplace,p.sku,p.revision);
  }
  public boolean acquireRequestSlot(){return jdbc.update("UPDATE inventory_publication_rate_slot SET ready_at=now()+interval '1 second' WHERE id=1 AND ready_at<=now()")==1;}
- public void simulate(UUID tenant){scope(tenant);jdbc.update("UPDATE inventory_publications SET status='DRY_RUN',last_error='Local simulation only — no Amazon request sent.',updated_at=now() WHERE tenant_id=? AND status NOT IN ('DISABLED','DRY_RUN')",tenant);}
+ public void simulate(UUID tenant){scope(tenant);jdbc.update("UPDATE inventory_publications SET status='DRY_RUN',last_error='Local simulation only — no Amazon request sent.',updated_at=now() WHERE tenant_id=? AND quantity_source='WAREHOUSE' AND status NOT IN ('DISABLED','DRY_RUN')",tenant);}
 }

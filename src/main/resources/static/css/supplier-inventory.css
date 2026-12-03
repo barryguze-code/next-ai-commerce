@@ -1,0 +1,13 @@
+/* Keep supplier configuration within the shared dialog; only nested tables scroll. */
+#supplier-inventory-dialog .dialog-body{grid-template-columns:minmax(0,1fr)}
+#supplier-inventory-dialog #supplier-config-form,
+#supplier-inventory-dialog [data-supplier-fields]{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+#supplier-inventory-dialog .dialog-body>*,
+#supplier-inventory-dialog .form-pair>*{min-width:0;max-width:100%;box-sizing:border-box}
+#supplier-inventory-dialog .form-pair{min-width:0}
+#supplier-inventory-dialog .standard-choice-trigger{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+#supplier-inventory-dialog .standard-choice-trigger .location-choice-label{min-width:0;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+
+#supplier-inventory-dialog .supplier-config-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#supplier-inventory-dialog .supplier-config-title h2{margin:0}
+#supplier-inventory-dialog .dialog-body>p:empty{display:none}

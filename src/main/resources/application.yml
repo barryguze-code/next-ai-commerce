@@ -130,6 +130,9 @@ app:
     listing-actions-enabled: ${AMAZON_LISTING_ACTIONS_ENABLED:false}
     inventory-publication-enabled: ${AMAZON_INVENTORY_PUBLICATION_ENABLED:false}
     inventory-publication-mode: ${AMAZON_INVENTORY_PUBLICATION_MODE:DRY_RUN}
+    supplier-inventory-publication-enabled: ${AMAZON_SUPPLIER_INVENTORY_PUBLICATION_ENABLED:false}
+    supplier-inventory-publication-mode: ${AMAZON_SUPPLIER_INVENTORY_PUBLICATION_MODE:DRY_RUN}
+    supplier-inventory-publication-activated-at: ${AMAZON_SUPPLIER_INVENTORY_PUBLICATION_ACTIVATED_AT:}
     inventory-publication-connections: ${AMAZON_INVENTORY_PUBLICATION_CONNECTIONS:}
     inventory-publication-skus: ${AMAZON_INVENTORY_PUBLICATION_SKUS:}
     unresolved-order-checks-enabled: ${AMAZON_UNRESOLVED_ORDER_CHECKS_ENABLED:false}

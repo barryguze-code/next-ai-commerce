@@ -13,6 +13,7 @@ import com.nextaicommerce.platform.web.*;
 @Controller
 @RequestMapping("/app/sku-hunter")
 public class SkuHunterController {
+ @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.skuhunter.nativeworkbook.NativeShippingTemplateRevision shippingRevision;
  private final WorkspaceAccessRepository workspace;private final SkuHunterRepository hunter;private SkuHunterFiles files;private SkuHunterWorkspace hunterWorkspace;
  public SkuHunterController(WorkspaceAccessRepository workspace,SkuHunterRepository hunter){this.workspace=workspace;this.hunter=hunter;}
  @org.springframework.beans.factory.annotation.Autowired public SkuHunterController(WorkspaceAccessRepository workspace,SkuHunterRepository hunter,SkuHunterFiles files,SkuHunterWorkspace hunterWorkspace){this(workspace,hunter);this.files=files;this.hunterWorkspace=hunterWorkspace;}
@@ -36,6 +37,10 @@ public class SkuHunterController {
   try{var s=scope(session,actor,false);PageController.addAccessModel(actor,model);String chosen=SkuHunterWorkspace.tab(tab);if(file!=null){var selected=files.list(s.tenant(),s.store()).stream().filter(f->f.id().equals(file)).findFirst();if(selected.isEmpty())model.addAttribute("hunterFileNotice","The requested file is not available in the current research run. Current results are shown below.");if(selected.isPresent())chosen=selected.get().kind().equals("ASIN_REVIEW")||selected.get().fulfillment().equals("MIXED")?"EXISTING":selected.get().fulfillment().equals("FBA")?"FBA":"FBM";}model.addAttribute("hunterScope",s.tenant()+":"+s.store());model.addAttribute("hunterAmazonDomain",com.nextaicommerce.platform.marketplace.MarketplaceLinks.amazonDomain(s.market()));model.addAttribute("hunterMarketplace",s.market());model.addAttribute("hunterView",hunterWorkspace.view(s.tenant(),s.store(),s.market(),chosen));model.addAttribute("canWork",workspace.canOperateAccount(s.tenant(),actor.getName()));return "sku-hunter";}
   catch(ResponseStatusException e){if(e.getStatusCode().value()==409)return "redirect:/app/select-account";throw e;}
  }
+ record ShippingSelection(String shippingTemplate,String expectedSha,String originScope){}
+ private void origin(Scope s,String expected){if(!Objects.equals(s.tenant()+":"+s.store(),expected))throw new ResponseStatusException(HttpStatus.CONFLICT,"The selected account or store changed. Reopen SKU Hunter.");}
+ @GetMapping("/files/{id}/shipping-templates") @ResponseBody Map<String,Object> shippingTemplates(@PathVariable UUID id,@RequestParam String originScope,HttpSession session,Authentication actor){var s=scope(session,actor,false);origin(s,originScope);return shippingRevision.options(s.tenant(),s.store(),s.market(),id);}
+ @PostMapping("/files/{id}/shipping-template-revision") @ResponseBody Map<String,Object> shippingRevision(@PathVariable UUID id,@RequestBody ShippingSelection request,HttpSession session,Authentication actor){var s=scope(session,actor,true);origin(s,request.originScope());return shippingRevision.prepare(s.tenant(),s.store(),s.market(),id,request.expectedSha(),request.shippingTemplate(),actor.getName());}
  @PostMapping("/files/{id}/template")
  ResponseEntity<byte[]> downloadFile(@PathVariable UUID id,HttpSession session,Authentication actor){var s=scope(session,actor,true);var f=files.artifact(s.tenant(),s.store(),id);return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Template-SHA256",f.sha()).header("X-Template-File-Id",id.toString()).header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(f.filename()).build().toString()).contentType(MediaType.parseMediaType(f.mime())).body(f.bytes());}
  @PostMapping("/files/{id}/original")

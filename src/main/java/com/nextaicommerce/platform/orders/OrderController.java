@@ -33,6 +33,7 @@ public class OrderController {
     @org.springframework.beans.factory.annotation.Value("${app.fedex.sandbox-label-test-enabled:false}") private boolean fedexSandboxLabelTest;
     @Autowired(required=false) private com.nextaicommerce.platform.fees.AmazonFeeVarianceRepository feeVariances;
     @Autowired private OrderProfitSummary profitSummary;
+    @Autowired(required=false) private com.nextaicommerce.platform.supplierinventory.SupplierOrderInventory supplierInventory;
     @Autowired private com.nextaicommerce.platform.catalog.CatalogRepository catalog;
     @Autowired private SkuRefundHistory refundHistory;
     @Autowired private com.nextaicommerce.platform.fba.FbaReadRepository fba;
@@ -110,6 +111,8 @@ public class OrderController {
         model.addAttribute("buyBoxLostItems",orders.buyBoxLostItems(tenant,connection,rows.stream().map(OrderRepository.OrderView::amazonOrderId).toList()));
         model.addAttribute("fourWeekSales",orders.fourWeekSales(tenant,connection,items.values().stream().flatMap(java.util.Collection::stream).map(OrderRepository.OrderItemView::sellerSku).toList()));
         model.addAttribute("refundHistory",refundHistory.fourWeeks(tenant,connection,items.values().stream().flatMap(java.util.Collection::stream).map(OrderRepository.OrderItemView::sellerSku).toList()));
+        model.addAttribute("supplierVirtualOrders",supplierInventory==null?java.util.Set.of():supplierInventory.virtualOrders(tenant,connection));
+        model.addAttribute("supplierOrderItems",supplierInventory==null?java.util.Map.of():supplierInventory.orderItems(tenant,connection));
         model.addAttribute("orders",rows);model.addAttribute("orderPage",orderPage);model.addAttribute("itemsByOrder",items);var summary=orders.summary(tenant,connection);
         model.addAttribute("threadsByOrder",collaboration==null?java.util.Map.of():collaboration.openSubjectSummaries(
             tenant,"ORDER",rows.stream().map(OrderRepository.OrderView::amazonOrderId).toList(),auth.getName()));

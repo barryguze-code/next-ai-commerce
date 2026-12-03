@@ -44,11 +44,26 @@ public class AmazonListingActionWorker {
             """,(rs,row)->new Action(rs.getObject(1,UUID.class),tenantId,rs.getObject(2,UUID.class),rs.getObject(3,UUID.class),
                 rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getInt(8)),tenantId);
         if(due.isEmpty())return null;
-        Action action=due.getFirst();jdbc.update("UPDATE amazon_listing_actions SET status='RUNNING',attempts=attempts+1,updated_at=now() WHERE tenant_id=? AND id=?",tenantId,action.id());
+        Action action=due.getFirst();
+        if("ZERO_MFN_QUANTITY".equals(action.type())){
+            jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?::text,0))",r->{},tenantId);
+            if(jdbc.queryForObject("SELECT count(*) FROM supplier_inventory_bindings WHERE tenant_id=? AND marketplace_connection_id=? AND marketplace_id=? AND seller_sku=? AND owns_quantity",Integer.class,tenantId,action.connectionId(),action.marketplaceId(),action.sellerSku())>0){
+                jdbc.update("UPDATE amazon_listing_actions SET status='FAILED',last_error='Supplier inventory owns this SKU quantity; warehouse zero action fenced.',updated_at=now() WHERE tenant_id=? AND id=?",tenantId,action.id());return null;
+            }
+        }
+        jdbc.update("UPDATE amazon_listing_actions SET status='RUNNING',attempts=attempts+1,updated_at=now() WHERE tenant_id=? AND id=?",tenantId,action.id());
         return action;
     }
 
     private void send(Action action){
+        if("ZERO_MFN_QUANTITY".equals(action.type())){
+            transactions.executeWithoutResult(status->{setTenant(action.tenantId());jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?::text,0))",r->{},action.tenantId());
+                if(jdbc.queryForObject("SELECT count(*) FROM supplier_inventory_bindings WHERE tenant_id=? AND marketplace_connection_id=? AND marketplace_id=? AND seller_sku=? AND owns_quantity",Integer.class,action.tenantId(),action.connectionId(),action.marketplaceId(),action.sellerSku())>0){jdbc.update("UPDATE amazon_listing_actions SET status='FAILED',last_error='Supplier ownership superseded this queued zero.',updated_at=now() WHERE tenant_id=? AND id=?",action.tenantId(),action.id());return;}
+                sendAllowed(action);
+            });return;
+        }sendAllowed(action);
+    }
+    private void sendAllowed(Action action){
         try{
             String sellerId=transactions.execute(status->{setTenant(action.tenantId());return jdbc.query("SELECT seller_identifier FROM marketplace_connections WHERE tenant_id=? AND id=?",rs->rs.next()?rs.getString(1):null,action.tenantId(),action.connectionId());});
             if(sellerId==null)throw new IllegalStateException("The Amazon connection is no longer active.");

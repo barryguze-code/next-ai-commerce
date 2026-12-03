@@ -16,6 +16,7 @@ public class ReceivingWorkflowRepository {
     private final NamedParameterJdbcTemplate sql;
     private final ReceivingRepository receiving;
     private final InventoryRepository inventory;
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.beans.factory.ObjectProvider<com.nextaicommerce.platform.orders.OrderRepository> supplierOrders;
     public ReceivingWorkflowRepository(JdbcTemplate jdbc,ReceivingRepository receiving,InventoryRepository inventory){
         this.jdbc=jdbc;this.sql=new NamedParameterJdbcTemplate(jdbc);this.receiving=receiving;this.inventory=inventory;
     }
@@ -616,6 +617,7 @@ public class ReceivingWorkflowRepository {
             ) THEN 'MATCHING' ELSE 'READY' END
             WHERE s.tenant_id=:tenant AND s.id=:session AND s.status NOT IN ('POSTED','CANCELLED')
             """,args);
+        var orders=supplierOrders.getIfAvailable();if(orders!=null)orders.reconcileTenantAfterReceipt(tenant);
     }
     @Transactional(readOnly=true)
     public List<UUID> documentsForSession(UUID tenant,UUID session){

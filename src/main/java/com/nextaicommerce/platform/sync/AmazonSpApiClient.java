@@ -37,6 +37,8 @@ public class AmazonSpApiClient {
     private boolean externalEnabled=true;
     @org.springframework.beans.factory.annotation.Value("${app.amazon.write-enabled:true}")
     private boolean writeEnabled=true;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.nextaicommerce.platform.supplierinventory.SupplierPublicationPolicy supplierPublicationPolicy;
     @org.springframework.beans.factory.annotation.Value("${app.fedex.amazon-sandbox-enabled:false}")
     private boolean localShippingRecipientEnabled;
 
@@ -165,6 +167,14 @@ public class AmazonSpApiClient {
     }
 
     /** Applies a queued, user-approved listing update. */
+    /** Typed supplier-owned quantity only; cannot carry price, offers or arbitrary patch paths. */
+    public ApiResponse supplierQuantity(UUID tenant,UUID connection,String seller,String sku,String market,int quantity,java.util.function.BooleanSupplier current){
+        if(supplierPublicationPolicy==null||!supplierPublicationPolicy.live()||current==null||!current.getAsBoolean()||quantity<0||seller==null||seller.isBlank()||sku==null||sku.isBlank()||sku.length()>160||market==null||market.isBlank())throw new IllegalStateException("Supplier quantity publication is not authorized");
+        var body=json.createObjectNode().put("productType","PRODUCT");var patch=body.putArray("patches").addObject().put("op","merge").put("path","/attributes/fulfillment_availability");patch.putArray("value").addObject().put("fulfillment_channel_code","DEFAULT").put("quantity",quantity);
+        var permit=new SupplierQuantityPermit(()->supplierPublicationPolicy.live()&&current.getAsBoolean());
+        return send(tenant,connection,NA_ENDPOINT,"PATCH","/listings/2021-08-01/items/"+java.net.URLEncoder.encode(seller,java.nio.charset.StandardCharsets.UTF_8).replace("+","%20")+"/"+java.net.URLEncoder.encode(sku,java.nio.charset.StandardCharsets.UTF_8).replace("+","%20")+"?marketplaceIds="+java.net.URLEncoder.encode(market,java.nio.charset.StandardCharsets.UTF_8),json.writeValueAsString(body),false,permit);
+    }
+    private record SupplierQuantityPermit(java.util.function.BooleanSupplier current) implements java.util.function.BooleanSupplier{public boolean getAsBoolean(){return current.getAsBoolean();}}
     public ApiResponse patch(UUID tenantId, UUID connectionId, String path, String body) {
         return send(tenantId, connectionId, "PATCH", path, body);
     }
@@ -212,7 +222,7 @@ public class AmazonSpApiClient {
     }
     private ApiResponse send(UUID tenantId, UUID connectionId, String endpoint, String method, String path, String body,boolean retainMalformed,java.util.function.BooleanSupplier permit) {
         if(!externalEnabled)throw new IllegalStateException("Amazon connections are disabled in local testing. No request was sent.");
-        if(!writeEnabled&&!readOnlyOperation(method,path))
+        if(!writeEnabled&&!readOnlyOperation(method,path)&&!(permit instanceof SupplierQuantityPermit supplier&&supplier.getAsBoolean()))
             throw new IllegalStateException("Amazon changes are disabled in Local UAT. No request was sent.");
         try {
             String operation=operation(method,path);

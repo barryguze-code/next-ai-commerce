@@ -1,0 +1,59 @@
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="runtime">
+  <link rel="stylesheet" th:href="@{/css/access.css(v=${buildVersion})}">
+  <link rel="stylesheet" th:href="@{/css/supplier-inventory.css(v=${buildVersion})}">
+  <link rel="stylesheet" th:href="@{/css/platform-controls.css(v=${buildVersion})}">
+  <input type="hidden" data-supplier-csrf th:if="${_csrf != null}" th:value="${_csrf.token}" th:attr="data-header=${_csrf.headerName}">
+  <dialog id="supplier-inventory-dialog" class="invite-dialog" aria-labelledby="supplier-inventory-title"
+          th:attr="data-origin-account=${selectedAccountId},data-origin-store=${selectedStoreId},data-can-edit=${canEditCatalog}">
+    <div class="dialog-shell">
+      <header class="dialog-header">
+        <div><div class="supplier-config-title"><h2 id="supplier-inventory-title">Virtual Inventory Config</h2><span class="status-badge" data-supplier-mode>Simulated</span></div><p data-supplier-identity></p></div>
+        <button type="button" class="dialog-close" data-supplier-close aria-label="Close Virtual Inventory Config">×</button>
+      </header>
+      <div class="dialog-body catalog-form">
+        <p data-supplier-feedback role="status" hidden></p>
+        <form id="supplier-config-form">
+          <label>Shipping template<select name="shippingTemplate" aria-label="Shipping template" data-standard-choice required><option value="">Choose shipping template</option></select></label>
+          <fieldset class="credential-fields" data-supplier-fields disabled>
+            <div class="form-pair">
+              <label>KEHE stock threshold<input name="threshold" aria-describedby="supplier-threshold-help" type="number" min="0" step="1" required inputmode="numeric"></label>
+              <label>Masked qty<input name="fixedQuantity" aria-describedby="supplier-threshold-help" type="number" min="1" max="2147483647" step="1" required inputmode="numeric"></label>
+            </div>
+            
+
+            <p id="supplier-threshold-help" class="cell-note">At or above this KEHE stock level, offer Masked qty for matching SKUs on this shipping template. Below it, offer zero.</p>
+          </fieldset>
+        </form>
+        <section data-supplier-import-section hidden aria-label="Daily supplier file">
+          <h3>KEHE inventory file</h3><p class="cell-note" data-supplier-snapshot hidden></p><p class="cell-note" data-supplier-latest-import hidden></p>
+          <form id="supplier-upload-form" class="credential-fields">
+            <label>KEHE export<input name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>
+            <button type="submit" class="primary-button" data-supplier-upload>Upload inventory</button>
+          </form>
+        </section>
+        <div class="dialog-actions" data-supplier-config-actions hidden>
+          <button type="button" class="secondary-button" data-supplier-history>History</button>
+          <p class="cell-note" data-supplier-action-scope></p>
+          <button type="button" class="secondary-button" data-supplier-zero>Zero all &amp; pause</button>
+          <button type="button" class="secondary-button" data-supplier-resume hidden>Resume</button>
+        </div>
+      </div>
+      <footer class="dialog-actions"><button type="button" class="secondary-button" data-supplier-close>Close</button></footer>
+    </div>
+  </dialog>
+  <dialog id="supplier-history-dialog" class="invite-dialog inventory-history-dialog" aria-labelledby="supplier-history-title">
+    <div class="dialog-shell">
+      <header class="dialog-header"><div><span class="eyebrow dark">Supplier inventory</span><h2 id="supplier-history-title">Supplier history</h2><p data-supplier-history-context></p></div><button type="button" class="dialog-close" data-supplier-history-close aria-label="Close supplier history">×</button></header>
+      <div class="dialog-body inventory-position-body"><div class="position-main">
+        <p class="cell-note" data-supplier-history-summary></p><p data-supplier-history-feedback role="status" hidden></p>
+        <div class="table-wrap"><table data-table-widget="supplier-history" data-layout-version="supplier-1" data-table-min-width="600">
+          <thead><tr><th data-column="at">Date</th><th data-column="kind">Event</th><th data-column="order">Order</th><th data-column="quantity">Quantity</th><th data-column="source">Source</th></tr></thead>
+          <tbody data-supplier-history-events></tbody>
+        </table></div>
+      </div></div>
+      <footer class="dialog-actions"><button type="button" class="secondary-button" data-supplier-history-close>Close</button></footer>
+    </div>
+  </dialog>
+  <script defer th:src="@{/js/platform-controls.js(v=${buildVersion})}"></script>
+  <script defer th:src="@{/js/supplier-inventory.js(v=${buildVersion})}"></script>
+</th:block>

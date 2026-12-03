@@ -25,6 +25,7 @@ public class OrderRepository {
     }
     static final String MARKETPLACE_IDENTIFIER_SQL="SELECT marketplace_identifier FROM marketplace_connections WHERE tenant_id=? AND id=?";
     private final JdbcTemplate jdbc;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.supplierinventory.SupplierOrderInventory supplierInventory;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.nextaicommerce.platform.shopify.ShopifyOrderInventory shopifyInventory;
     @org.springframework.beans.factory.annotation.Value("${app.amazon.fee-variance-ui-enabled:false}") private boolean feeVarianceAvailable;
@@ -208,6 +209,7 @@ CASE
               AND connection.tenant_id=orders.tenant_id AND connection.id=orders.marketplace_connection_id
               AND (orders.operational_scope,orders.fulfillment_state) IS DISTINCT FROM (%s,%s)
             """.formatted(desiredScope,desiredState,desiredScope,desiredState),tenantId,connectionId);
+        if(supplierInventory!=null){supplierInventory.reconcile(tenantId,connectionId);supplierInventory.allocateReceipts(tenantId);}
         List<Object[]> candidates=jdbc.query("""
             SELECT orders.amazon_order_id,CASE WHEN regexp_replace(upper(orders.order_status),'[^A-Z]','','g') IN ('CANCELED','CANCELLED') THEN orders.order_status WHEN orders.platform_waiting_for_pickup THEN 'WaitingForPickup' ELSE orders.order_status END,orders.fulfillment_state,
                    EXISTS (SELECT 1 FROM order_inventory_reservations reservation
@@ -231,7 +233,7 @@ CASE
             }
         }
         recordCancelledReservations(tenantId,connectionId);
-        jdbc.update("DELETE FROM order_inventory_reservations r WHERE tenant_id=? AND marketplace_connection_id=? AND status='ACTIVE' AND EXISTS (SELECT 1 FROM amazon_orders orders WHERE orders.tenant_id=r.tenant_id AND orders.marketplace_connection_id=r.marketplace_connection_id AND orders.amazon_order_id=r.amazon_order_id AND "+merchantFulfilledSql("orders")+")",
+        jdbc.update("DELETE FROM order_inventory_reservations r WHERE tenant_id=? AND marketplace_connection_id=? AND status='ACTIVE' AND NOT EXISTS(SELECT 1 FROM supplier_receipt_assignments hold WHERE hold.tenant_id=r.tenant_id AND hold.reservation_id=r.id AND hold.released_at IS NULL) AND EXISTS (SELECT 1 FROM amazon_orders orders WHERE orders.tenant_id=r.tenant_id AND orders.marketplace_connection_id=r.marketplace_connection_id AND orders.amazon_order_id=r.amazon_order_id AND "+merchantFulfilledSql("orders")+")",
             tenantId,connectionId);
         for(Object[] candidate:candidates){
             if(statusReservesInventory((String)candidate[1]))
@@ -291,6 +293,12 @@ CASE
         return (shortages==null?0:shortages)+shopifyShortages;
     }
 
+    @Transactional
+    public void reconcileTenantAfterReceipt(UUID tenant){
+        setTenant(tenant);jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?::text,0))",rs->{},tenant);
+        for(UUID connection:jdbc.queryForList("SELECT id FROM marketplace_connections WHERE tenant_id=? AND channel='AMAZON' AND status='ACTIVE' ORDER BY id",UUID.class,tenant))reconcileConnectionInventory(tenant,connection);
+    }
+
     private void allocateOrder(UUID tenantId,UUID connectionId,String orderId){
         String amazonStatus=jdbc.queryForObject("SELECT CASE WHEN platform_waiting_for_pickup THEN 'WaitingForPickup' ELSE order_status END FROM amazon_orders WHERE tenant_id=? AND marketplace_connection_id=? AND amazon_order_id=?",
             String.class,tenantId,connectionId,orderId);
@@ -300,7 +308,8 @@ CASE
             // Never allocate today's shelf count retrospectively to a completed order.
             postActiveReservations(tenantId,connectionId,orderId,null);
             recordUnrecordedShipment(tenantId,connectionId,orderId);
-            setState(tenantId,connectionId,orderId,"SHIPPED");
+            boolean virtualPending=jdbc.queryForObject("SELECT count(*) FROM supplier_order_commitments c JOIN amazon_order_items i ON i.tenant_id=c.tenant_id AND i.id=c.order_item_id WHERE c.tenant_id=? AND c.marketplace_connection_id=? AND i.amazon_order_id=? AND c.stage NOT IN ('WAREHOUSE','CANCELLED')",Integer.class,tenantId,connectionId,orderId)>0;
+            setState(tenantId,connectionId,orderId,virtualPending?"ON_HOLD":"SHIPPED");
             return;
         }
         Integer missing=jdbc.queryForObject("""
@@ -316,7 +325,7 @@ CASE
         if(missing!=null&&missing>0){setState(tenantId,connectionId,orderId,"NEEDS_MAPPING");return;}
         List<Object[]> needs=jdbc.query("""
             SELECT item.id,component.account_catalog_item_id,
-                   greatest(item.quantity_ordered-coalesce(item.quantity_shipped,0),0)*component.quantity reserve_required
+                   greatest(greatest(item.quantity_ordered-coalesce(item.quantity_shipped,0),0)*component.quantity-coalesce((SELECT sum(held.quantity) FROM order_inventory_reservations held WHERE held.tenant_id=item.tenant_id AND held.amazon_order_item_id=item.id AND held.account_catalog_item_id=component.account_catalog_item_id AND held.status='ACTIVE'),0),0) reserve_required
             FROM amazon_order_items item
             JOIN marketplace_sku_mappings mapping ON mapping.tenant_id=item.tenant_id
               AND mapping.marketplace_connection_id=item.marketplace_connection_id
@@ -324,11 +333,12 @@ CASE
             JOIN marketplace_sku_mapping_components component ON component.tenant_id=mapping.tenant_id
               AND component.marketplace_sku_mapping_id=mapping.id
             WHERE item.tenant_id=? AND item.marketplace_connection_id=? AND item.amazon_order_id=?
+              AND NOT EXISTS(SELECT 1 FROM supplier_order_commitments v WHERE v.tenant_id=item.tenant_id AND v.order_item_id=item.id AND v.stage NOT IN ('WAREHOUSE','CANCELLED'))
             ORDER BY item.created_at,component.sort_order
             """,(rs,row)->new Object[]{rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getBigDecimal(3)},
             tenantId,connectionId,orderId);
         if(needs.isEmpty()){setState(tenantId,connectionId,orderId,"ON_HOLD");return;}
-        boolean shortage=false;
+        boolean shortage=jdbc.queryForObject("SELECT count(*) FROM supplier_order_commitments c JOIN amazon_order_items i ON i.tenant_id=c.tenant_id AND i.id=c.order_item_id WHERE c.tenant_id=? AND c.marketplace_connection_id=? AND i.amazon_order_id=? AND c.stage NOT IN ('WAREHOUSE','CANCELLED')",Integer.class,tenantId,connectionId,orderId)>0;
         for(Object[] need:needs){
             UUID orderItemId=(UUID)need[0],catalogItemId=(UUID)need[1];
             BigDecimal reserveRemaining=allocateQuantity(tenantId,connectionId,orderId,orderItemId,catalogItemId,(BigDecimal)need[2]);
@@ -488,8 +498,17 @@ CASE
             WHERE r.tenant_id=? AND r.marketplace_connection_id=? AND r.amazon_order_id=? AND r.status='SHIPPED'
                 AND orders.tenant_id=r.tenant_id AND orders.marketplace_connection_id=r.marketplace_connection_id
                 AND orders.amazon_order_id=r.amazon_order_id AND orders.platform_waiting_for_pickup
+                AND NOT EXISTS(SELECT 1 FROM supplier_receipt_assignments a WHERE a.tenant_id=r.tenant_id AND a.reservation_id=r.id)
                 AND regexp_replace(upper(orders.order_status),'[^A-Z]','','g') IN ('PENDING','UNSHIPPED')
             """,tenantId,connectionId,orderId);
+        jdbc.update("""
+            UPDATE order_inventory_reservations r SET status='RELEASED',updated_at=now() FROM amazon_orders o
+            WHERE r.tenant_id=? AND r.marketplace_connection_id=? AND r.amazon_order_id=? AND r.status='SHIPPED'
+              AND o.tenant_id=r.tenant_id AND o.marketplace_connection_id=r.marketplace_connection_id AND o.amazon_order_id=r.amazon_order_id
+              AND o.platform_waiting_for_pickup AND regexp_replace(upper(o.order_status),'[^A-Z]','','g') IN ('PENDING','UNSHIPPED')
+              AND EXISTS(SELECT 1 FROM supplier_receipt_assignments a WHERE a.tenant_id=r.tenant_id AND a.reservation_id=r.id)
+            """,tenantId,connectionId,orderId);
+        jdbc.update("UPDATE supplier_receipt_assignments a SET released_at=now() FROM order_inventory_reservations r WHERE a.tenant_id=? AND r.tenant_id=a.tenant_id AND r.id=a.reservation_id AND r.marketplace_connection_id=? AND r.amazon_order_id=? AND r.status='RELEASED' AND a.released_at IS NULL",tenantId,connectionId,orderId);
     }
 
     @Transactional(readOnly=true)
@@ -725,6 +744,7 @@ CASE
             LEFT JOIN order_unrecorded_shipments unrecorded ON unrecorded.tenant_id=i.tenant_id
                 AND unrecorded.amazon_order_item_id=i.id AND unrecorded.account_catalog_item_id=c.account_catalog_item_id
             WHERE i.tenant_id=? AND i.marketplace_connection_id=? AND i.amazon_order_id=? AND i.quantity_shipped>0
+              AND NOT EXISTS(SELECT 1 FROM supplier_order_commitments v WHERE v.tenant_id=i.tenant_id AND v.order_item_id=i.id AND v.stage NOT IN ('WAREHOUSE','CANCELLED'))
             """,(r,n)->new Object[]{r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getBigDecimal(3)},tenantId,connectionId,orderId);
         for(var need:needs){
             BigDecimal remaining=(BigDecimal)need[2];if(remaining.signum()<=0)continue;
@@ -803,6 +823,7 @@ CASE
               AND orders.amazon_order_id=reservation.amazon_order_id
             WHERE reservation.tenant_id=? AND reservation.marketplace_connection_id=?
               AND reservation.amazon_order_id=? AND reservation.status='ACTIVE'
+              AND NOT EXISTS(SELECT 1 FROM supplier_order_commitments v WHERE v.tenant_id=reservation.tenant_id AND v.order_item_id=reservation.amazon_order_item_id AND v.stage NOT IN ('WAREHOUSE','CANCELLED'))
               AND (?::uuid IS NULL OR reservation.amazon_order_item_id=?::uuid)
               AND NOT EXISTS (SELECT 1 FROM inventory_ledger_entries counted
                   WHERE counted.tenant_id=reservation.tenant_id AND counted.account_catalog_item_id=reservation.account_catalog_item_id
@@ -815,6 +836,7 @@ CASE
         jdbc.update("""
             UPDATE order_inventory_reservations SET status='SHIPPED',updated_at=now()
             WHERE tenant_id=? AND marketplace_connection_id=? AND amazon_order_id=? AND status='ACTIVE'
+              AND NOT EXISTS(SELECT 1 FROM supplier_order_commitments v WHERE v.tenant_id=order_inventory_reservations.tenant_id AND v.order_item_id=order_inventory_reservations.amazon_order_item_id AND v.stage NOT IN ('WAREHOUSE','CANCELLED'))
               AND (?::uuid IS NULL OR amazon_order_item_id=?::uuid)
             """,tenantId,connectionId,orderId,orderItemId,orderItemId);
     }
@@ -840,6 +862,7 @@ CASE
                 WHERE r.tenant_id=item.tenant_id AND r.amazon_order_item_id=item.id
                 AND r.account_catalog_item_id=component.account_catalog_item_id AND r.status='SHIPPED') posted ON true
             WHERE item.tenant_id=? AND item.marketplace_connection_id=? AND item.amazon_order_id=?
+                AND NOT EXISTS(SELECT 1 FROM supplier_order_commitments v WHERE v.tenant_id=item.tenant_id AND v.order_item_id=item.id AND v.stage NOT IN ('WAREHOUSE','CANCELLED'))
                 AND item.quantity_ordered*component.quantity>coalesce(posted.quantity,0)
             ON CONFLICT(tenant_id,idempotency_key) DO NOTHING
             """,tenantId,connectionId,orderId);

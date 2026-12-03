@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class MarketplaceSkuRepository {
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.supplierinventory.SupplierInventoryRepository supplierInventory;
     private static final DateTimeFormatter SYNC_TIME=DateTimeFormatter.ofPattern("MM/dd/yy · h:mm a");
     /** Seller-fulfilled availability is derived locally: the least available mapped component limits a bundle. */
     public static final String LOCAL_MAPPING_AVAILABILITY = localMappingAvailability(false);
@@ -314,7 +315,7 @@ public class MarketplaceSkuRepository {
 
     @Transactional
     public void saveMapping(UUID tenantId,UUID connectionId,String sellerSku,List<String> productIds,List<String> quantities,boolean replaceAsinMappings,String asinMappingRevision){
-        setTenant(tenantId);com.nextaicommerce.platform.catalog.CatalogIdentity.lock(jdbc);
+        setTenant(tenantId);if(supplierInventory!=null)supplierInventory.lock(tenantId);com.nextaicommerce.platform.catalog.CatalogIdentity.lock(jdbc);
         var approvedPeers=new java.util.HashMap<String,UUID>();
         if(replaceAsinMappings){
             String familyAsin=resolveMappingAsin(tenantId,connectionId,sellerSku);
@@ -371,6 +372,7 @@ public class MarketplaceSkuRepository {
             VALUES (?,?,?,?,?)
             """,componentWrites);
         copyMappingToUnmappedAsinPeers(tenantId,connectionId,sellerSku,asin,components,replaceAsinMappings,approvedPeers);
+        if(supplierInventory!=null){String market=jdbc.queryForObject("SELECT marketplace_identifier FROM marketplace_connections WHERE tenant_id=? AND id=?",String.class,tenantId,connectionId);supplierInventory.enrollStore(tenantId,connectionId,market);}
     }
 
     private String resolveMappingAsin(UUID tenantId,UUID connectionId,String sellerSku){
@@ -455,7 +457,7 @@ public class MarketplaceSkuRepository {
 
     @Transactional
     public void clearMapping(UUID tenantId,UUID connectionId,String sellerSku){
-        setTenant(tenantId);com.nextaicommerce.platform.catalog.CatalogIdentity.lock(jdbc);
+        setTenant(tenantId);if(supplierInventory!=null)supplierInventory.lock(tenantId);com.nextaicommerce.platform.catalog.CatalogIdentity.lock(jdbc);
         if(relationshipPolicy(tenantId,connectionId).parents().contains(sellerSku))
             throw new IllegalArgumentException("Verified Amazon variation parents do not require product mapping.");
         int updated=jdbc.update("""

@@ -46,7 +46,9 @@ function presentTableCommands(group){
   const icon=document.createElement('span');icon.className='table-action-icon';icon.dataset.artReady='true';icon.setAttribute('aria-hidden','true');
   // Missing artwork stays neutral pending the owner's supplied icon suite.
   const image=control.dataset.actionImage;
-  if(image?.startsWith('/images/platform/')){const img=document.createElement('img');img.src=image;img.alt='';if(control.hasAttribute('data-preserve-platform-art'))img.setAttribute('data-preserve-platform-art','true');icon.append(img);}
+  const registered=control.dataset.actionIcon;
+  if(registered?.startsWith('action:')&&window.NextAiIcons?.create){icon.append(window.NextAiIcons.create(registered));}
+  else if(image?.startsWith('/images/platform/')){const img=document.createElement('img');img.src=image;img.alt='';if(registered?.startsWith('action:'))img.dataset.platformIcon=registered;if(control.hasAttribute('data-preserve-platform-art'))img.setAttribute('data-preserve-platform-art','true');icon.append(img);}
   const label=document.createElement('span');label.className='table-action-label';const strong=document.createElement('strong');
   strong.append(...control.childNodes);const walker=document.createTreeWalker(strong,NodeFilter.SHOW_TEXT);let first;while((first=walker.nextNode())){if(first.parentElement.closest('svg,[aria-hidden=true],.table-action-icon')||!first.textContent.trim())continue;first.textContent=first.textContent.replace(/^\s*[+＋]\s*/, '');break;}label.append(strong);
   const description=control.dataset.actionDescription;if(description){const small=document.createElement('small');small.textContent=description;label.append(small);}
