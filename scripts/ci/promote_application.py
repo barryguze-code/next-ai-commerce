@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -146,6 +147,14 @@ def health():
     raise ValueError('Application startup smoke failed')
 
 
+def complete_retention(release_lock_fd):
+    helper = APP / 'bin/release-retention.py'
+    info = helper.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+        raise ValueError('Trusted installed retention helper is unavailable')
+    subprocess.run(['python3', str(helper), '--release-lock-fd',str(release_lock_fd),'--complete'], check=True, timeout=1800,pass_fds=(release_lock_fd,))
+
+
 def main():
     plan = json.loads(Path(sys.argv[1]).read_text())
     validate_plan(plan)
@@ -154,7 +163,7 @@ def main():
     os.umask(0o077)
     with (APP / '.release.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        install(plan)
+        install(plan,lock.fileno())
 
 
 def replace_build_label(original, version):
@@ -176,7 +185,7 @@ def replace_build_label(original, version):
     raise ValueError(error)
 
 
-def install(plan):
+def install(plan,release_lock_fd=None):
     live, start = APP / 'next-ai-commerce.jar', APP / 'bin/start'
     pid = read(['systemctl', 'show', 'next-ai-commerce', '-p', 'MainPID', '--value'])
     before = environment(pid)
@@ -260,6 +269,9 @@ def install(plan):
                 raise ValueError('Recovery policy changed; investigate')
             print('Compatible application/configuration restored; recovery retained; no database restore')
         raise
+
+    # Cleanup is post-success maintenance. Its failure must not roll back a healthy application.
+    complete_retention(release_lock_fd)
 
 
 if __name__ == '__main__':

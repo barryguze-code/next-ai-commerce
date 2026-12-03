@@ -318,7 +318,10 @@ class ServerPolicyTests(unittest.TestCase):
             if extra:
                 jar.writestr('BOOT-INF/classes/db/migration/V2__two.sql', 'requires separate operation')
 
-    def execute(self, fail_health=False, disk=100 * 1024**3):
+    def execute(self, fail_health=False, disk=100 * 1024**3, fail_retention=False):
+        helper=self.root / "bin/release-retention.py"
+        helper.write_text("# trusted fixture")
+        helper.chmod(0o700)
         path = self.root / 'plan.json'
         path.write_text(json.dumps(self.plan))
         def read(args):
@@ -329,6 +332,8 @@ class ServerPolicyTests(unittest.TestCase):
             return str(os.getuid() if '-u' in args else os.getgid())
         def run(args, **kwargs):
             self.calls.append(args)
+            if len(args)>1 and str(args[1]).endswith('release-retention.py') and fail_retention:
+                raise subprocess.CalledProcessError(1,args)
             if '-o' in args:
                 shutil.copy2(self.input, args[args.index('-o') + 1])
             if args[:2] == ['systemctl', 'start']:
@@ -361,6 +366,13 @@ class ServerPolicyTests(unittest.TestCase):
         self.assertEqual((self.root / 'bin/start').read_bytes(), self.original.replace(b'1.14.28', b'1.14.29'))
         self.assertEqual(server.sha(self.root / 'next-ai-commerce.jar'), self.plan['packageSha256'])
         self.assertEqual([c[:2] for c in self.calls if c[0] == 'systemctl'], [['systemctl', 'stop'], ['systemctl', 'start']])
+
+    def test_retention_runs_after_health_and_failure_does_not_rollback(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.execute(fail_retention=True)
+        self.assertEqual([c[:2] for c in self.calls if c[0]=='systemctl'],[['systemctl','stop'],['systemctl','start']])
+        self.assertEqual(self.calls[-1][-1],'--complete')
+        self.assertEqual(server.sha(self.root/'next-ai-commerce.jar'),self.plan['packageSha256'])
 
     def test_migration_change_is_blocked_before_service_stop(self):
         self.jar(self.input, extra=True)
