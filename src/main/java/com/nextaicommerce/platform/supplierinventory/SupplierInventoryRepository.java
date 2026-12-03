@@ -68,7 +68,9 @@ public class SupplierInventoryRepository {
     }
     @Transactional(readOnly=true)
     public Map<String,Object> view(Scope s,String shippingTemplate) {
-        scope(s.account());var options=templates(s);String selected=selectedTemplate(options,shippingTemplate);var out=new LinkedHashMap<String,Object>();out.put("scope",s);out.put("mode",live()?"LIVE":"DRY_RUN");out.put("shippingTemplates",options);out.put("shippingTemplate",selected);out.put("eligibleMembers",options.stream().filter(t->Objects.equals(selected,t.get("name"))).map(t->t.get("members")).findFirst().orElse(List.of()));
+        scope(s.account());var options=templates(s);
+        if(shippingTemplate==null){var saved=jdbc.queryForList("SELECT shipping_template FROM supplier_inventory_configs WHERE tenant_id=? AND marketplace_connection_id=? AND marketplace_id=?",String.class,s.account(),s.store(),s.market());if(saved.size()==1)shippingTemplate=saved.getFirst();}
+        String selected=selectedTemplate(options,shippingTemplate);var out=new LinkedHashMap<String,Object>();out.put("scope",s);out.put("mode",live()?"LIVE":"DRY_RUN");out.put("shippingTemplates",options);out.put("shippingTemplate",selected);out.put("eligibleMembers",options.stream().filter(t->Objects.equals(selected,t.get("name"))).map(t->t.get("members")).findFirst().orElse(List.of()));
         var found=jdbc.queryForList("SELECT id FROM supplier_inventory_configs WHERE tenant_id=? AND marketplace_connection_id=? AND marketplace_id=? AND shipping_template=?",s.account(),s.store(),s.market(),selected);
         out.put("config",null);out.put("members",List.of());out.put("lastSnapshot",null);out.put("latestImport",null);
         if(!found.isEmpty()){
@@ -82,7 +84,7 @@ public class SupplierInventoryRepository {
         return out;
     }
     private Map<String,Object> configView(Map<String,Object> c) {
-        var out=new LinkedHashMap<String,Object>();for(String[] pair:new String[][]{{"id","id"},{"stock_threshold","threshold"},{"fixed_quantity","fixedQuantity"},{"paused","paused"},{"created_at","cutoff"},{"shipping_template","shippingTemplate"}})out.put(pair[1],clean(c.get(pair[0])));return out;
+        var out=new LinkedHashMap<String,Object>();for(String[] pair:new String[][]{{"revision","revision"},{"id","id"},{"stock_threshold","threshold"},{"fixed_quantity","fixedQuantity"},{"paused","paused"},{"created_at","cutoff"},{"shipping_template","shippingTemplate"}})out.put(pair[1],clean(c.get(pair[0])));return out;
     }
     private Settings automaticSettings(Scope s,String template,long threshold,int maskedQuantity) {
         var vendors=jdbc.queryForList("SELECT id,distribution_center FROM vendors WHERE tenant_id=? AND status='ACTIVE' AND upper(regexp_replace(coalesce(vendor_code,name),'[^A-Za-z0-9]','','g'))='KEHE' AND nullif(btrim(distribution_center),'') IS NOT NULL",s.account());
@@ -104,6 +106,15 @@ public class SupplierInventoryRepository {
     @Transactional
     public Map<String,Object> saveAutomatic(Scope s,String template,long threshold,int maskedQuantity,String email){lock(s.account());return saveInternal(s,automaticSettings(s,template,threshold,maskedQuantity),email,false);}
     /** One user action and one transaction: rejected uploads leave no staged or active change. */
+    @Transactional
+    public Map<String,Object> saveConfiguration(Scope s,String template,long threshold,int quantity,UUID expectedId,long expectedRevision,boolean enabled,String email){
+        lock(s.account());String selected=selectedTemplate(templates(s),template);if(selected==null)throw new IllegalArgumentException("Choose a shipping template.");
+        var rows=jdbc.queryForList("SELECT id,revision FROM supplier_inventory_configs WHERE tenant_id=? AND marketplace_connection_id=? AND marketplace_id=? AND shipping_template=? FOR UPDATE",s.account(),s.store(),s.market(),selected);
+        if(rows.isEmpty()?expectedId!=null||expectedRevision!=0:!Objects.equals(expectedId,rows.getFirst().get("id"))||expectedRevision!=((Number)rows.getFirst().get("revision")).longValue())throw new IllegalArgumentException("This configuration changed. Reopen it before saving.");
+        var saved=saveAutomatic(s,selected,threshold,quantity,email);UUID id=UUID.fromString(((Map<?,?>)saved.get("config")).get("id").toString());
+        if(enabled)resume(s,id,email);else pause(s,id,email);
+        return view(s,selected);
+    }
     @Transactional
     public Map<String,Object> upload(Scope s,String template,long threshold,int maskedQuantity,byte[] bytes,String filename,String email){
         var staged=previewAutomatic(s,template,threshold,maskedQuantity,bytes,filename,email);

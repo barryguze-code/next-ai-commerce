@@ -100,6 +100,37 @@ public class MarketplaceSkuRepository {
                 selectedBins?"AND reservation.location_id IN ("+sources+")":"");
     }
 
+    /** Last acknowledged supplier observation, only while its exact current ownership and request remain authoritative. */
+    public static final String SUPPLIER_CONFIRMED = """
+      LEFT JOIN LATERAL (
+        SELECT publication.observed_quantity quantity,publication.updated_at confirmed_at
+        FROM inventory_publications publication
+        JOIN supplier_inventory_intents intent ON intent.tenant_id=publication.tenant_id AND intent.id=publication.supplier_intent_id
+        JOIN supplier_inventory_bindings owned ON owned.tenant_id=intent.tenant_id AND owned.id=intent.binding_id
+        JOIN supplier_inventory_configs config ON config.tenant_id=owned.tenant_id AND config.id=owned.config_id
+        JOIN supplier_inventory_sources source ON source.tenant_id=config.tenant_id AND source.id=config.source_id
+        JOIN vendors vendor ON vendor.tenant_id=source.tenant_id AND vendor.id=source.vendor_id AND vendor.status='ACTIVE' AND vendor.distribution_center=source.distribution_center
+        WHERE publication.tenant_id=listing.tenant_id AND publication.connection_id=listing.marketplace_connection_id
+          AND publication.marketplace_id=listing.marketplace_id AND publication.seller_sku=listing.seller_sku
+          AND publication.quantity_source='SUPPLIER' AND publication.status='CONFIRMED' AND intent.state='CONFIRMED'
+          AND publication.observed_quantity=publication.desired_quantity AND intent.target_quantity=publication.desired_quantity
+          AND publication.updated_at>greatest(listing.updated_at,listing.last_seen_at)
+          AND owned.owns_quantity AND owned.state='ACTIVE' AND owned.ownership_token=publication.ownership_token AND intent.ownership_token=publication.ownership_token
+          AND owned.marketplace_connection_id=publication.connection_id AND owned.marketplace_id=publication.marketplace_id AND owned.seller_sku=publication.seller_sku
+          AND intent.marketplace_connection_id=publication.connection_id AND config.marketplace_connection_id=publication.connection_id AND config.marketplace_id=publication.marketplace_id
+          AND config.shipping_template=listing.merchant_shipping_group AND owned.mapping_id=mapping.id AND mapping.status='ACTIVE'
+          AND (publication.desired_quantity=0 OR NOT config.paused)
+          AND (intent.snapshot_id IS NULL AND intent.trigger_kind='ZERO_ALL' OR intent.snapshot_id=owned.last_snapshot_id AND EXISTS(SELECT 1 FROM supplier_inventory_snapshots snap WHERE snap.tenant_id=owned.tenant_id AND snap.id=intent.snapshot_id AND snap.source_id=config.source_id))
+          AND (SELECT count(*) FROM marketplace_sku_mapping_components part WHERE part.tenant_id=mapping.tenant_id AND part.marketplace_sku_mapping_id=mapping.id)=1
+          AND EXISTS(SELECT 1 FROM marketplace_sku_mapping_components part WHERE part.tenant_id=mapping.tenant_id AND part.marketplace_sku_mapping_id=mapping.id AND part.account_catalog_item_id=owned.account_catalog_item_id AND part.quantity=owned.eaches_per_listing)
+          AND upper(coalesce(listing.fulfillment_channel,'')) IN('DEFAULT','MFN','FBM','MERCHANT')
+      ) supplier_confirmed ON true
+      """;
+    @Transactional(readOnly=true)
+    public Map<String,String> supplierConfirmationTimes(UUID tenant,UUID store){
+        setTenant(tenant);var out=new LinkedHashMap<String,String>();
+        jdbc.queryForList("SELECT listing.seller_sku,supplier_confirmed.confirmed_at,connection.reporting_timezone FROM amazon_listings listing JOIN marketplace_connections connection ON connection.tenant_id=listing.tenant_id AND connection.id=listing.marketplace_connection_id LEFT JOIN marketplace_sku_mappings mapping ON mapping.tenant_id=listing.tenant_id AND mapping.marketplace_connection_id=listing.marketplace_connection_id AND mapping.marketplace_sku=listing.seller_sku AND mapping.status='ACTIVE' "+SUPPLIER_CONFIRMED+" WHERE listing.tenant_id=? AND listing.marketplace_connection_id=? AND supplier_confirmed.confirmed_at IS NOT NULL",tenant,store).forEach(r->out.put(r.get("seller_sku").toString(),DateTimeFormatter.ofPattern("MM/dd/yy h:mm:ss a VV").format(((java.sql.Timestamp)r.get("confirmed_at")).toInstant().atZone(ZoneId.of(java.util.Objects.toString(r.get("reporting_timezone"),"UTC"))))));return out;
+    }
     private final JdbcTemplate jdbc;
     @org.springframework.beans.factory.annotation.Value("${app.amazon.fee-variance-ui-enabled:false}") private boolean feeVarianceAvailable;
     private MarketplaceInventoryEligibility eligibility;
@@ -487,7 +518,7 @@ public class MarketplaceSkuRepository {
               SELECT listing.listing_status,listing.platform_status,coalesce(eligibility.kind,'LEGACY') inventory_kind,
                      listing.price,listing.currency,coalesce(nullif(btrim(listing.currency),''),(SELECT currency_code FROM marketplace_definitions WHERE channel='AMAZON' AND marketplace_identifier=listing.marketplace_id)) comparison_currency,listing.buy_box_price,listing.buy_box_currency,coalesce(recent_sales.four_week_units,0) four_week_units,
                      CASE WHEN upper(coalesce(listing.fulfillment_channel,'')) LIKE '%AMAZON%'
-                          THEN (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(inventory.fulfillable_quantity,0) END) ELSE (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(local_inventory.available,listing.quantity,0) END) END available,
+                          THEN (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(inventory.fulfillable_quantity,0) END) ELSE (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(supplier_confirmed.quantity,local_inventory.available,listing.quantity,0) END) END available,
                      mapping.id mapping_id,coalesce(family.is_parent,false) verified_parent,
             """+HAS_SALES+"""
                      has_sales
@@ -502,7 +533,7 @@ public class MarketplaceSkuRepository {
               LEFT JOIN marketplace_sku_mappings mapping ON mapping.tenant_id=listing.tenant_id
                   AND mapping.marketplace_connection_id=listing.marketplace_connection_id
                   AND mapping.marketplace_sku=listing.seller_sku AND mapping.status='ACTIVE'
-            """+LOCAL_MAPPING_AVAILABILITY+"""
+            """+LOCAL_MAPPING_AVAILABILITY+SUPPLIER_CONFIRMED+"""
               WHERE listing.tenant_id=? AND listing.marketplace_connection_id=?
             ), rows AS (
               SELECT *,CASE
@@ -578,7 +609,7 @@ public class MarketplaceSkuRepository {
               GROUP BY item.tenant_id,item.marketplace_connection_id,item.seller_sku
             ), sku_rows AS (
               SELECT listing.seller_sku,listing.asin,listing.item_name,listing.image_url,listing.listing_status,
-                     listing.condition_type,listing.fulfillment_channel,listing.price,listing.currency,listing.quantity,
+                     listing.condition_type,listing.fulfillment_channel,listing.price,listing.currency,coalesce(supplier_confirmed.quantity,listing.quantity) quantity,
                      inventory.fnsku,inventory.fulfillable_quantity,
                      coalesce(inventory.inbound_working_quantity,0)+coalesce(inventory.inbound_shipped_quantity,0)+coalesce(inventory.inbound_receiving_quantity,0) inbound_quantity,
                      inventory.reserved_quantity,inventory.unfulfillable_quantity,
@@ -591,14 +622,14 @@ public class MarketplaceSkuRepository {
                      listing.marketplace_id,listing.last_seen_at,listing.merchant_shipping_group,
                      coalesce(sales.customer_shipping,0) customer_shipping,
                      CASE WHEN upper(coalesce(listing.fulfillment_channel,'')) LIKE '%AMAZON%'
-                          THEN (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(inventory.fulfillable_quantity,0) END) ELSE (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(local_inventory.available,listing.quantity,0) END) END available,
+                          THEN (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(inventory.fulfillable_quantity,0) END) ELSE (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(supplier_confirmed.quantity,local_inventory.available,listing.quantity,0) END) END available,
                      CASE WHEN listing.platform_status='REMOVED' THEN 'REMOVED'
                           WHEN listing.platform_status='DELETED' OR upper(coalesce(listing.listing_status,'')) LIKE '%DELET%' THEN 'DELETED'
                           WHEN upper(coalesce(listing.listing_status,'')) ~ '(SUSPEND|SUPPRESS|BLOCK|PROBLEM)' THEN 'AMAZON_PROBLEM'
                           WHEN eligibility.kind='PARENT' THEN 'PARENT'
                           WHEN coalesce(eligibility.kind,'LEGACY') IN ('UNRESOLVED','CONFLICT') THEN 'UNVERIFIED'
                           WHEN (CASE WHEN upper(coalesce(listing.fulfillment_channel,'')) LIKE '%AMAZON%'
-                                THEN (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(inventory.fulfillable_quantity,0) END) ELSE (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(local_inventory.available,listing.quantity,0) END) END)<=0
+                                THEN (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(inventory.fulfillable_quantity,0) END) ELSE (CASE WHEN coalesce(eligibility.applicable,true) THEN coalesce(supplier_confirmed.quantity,local_inventory.available,listing.quantity,0) END) END)<=0
                           THEN CASE WHEN
             """+HAS_SALES+"""
                           THEN 'OOS' ELSE 'NEVER_SOLD' END
@@ -632,7 +663,7 @@ public class MarketplaceSkuRepository {
               LEFT JOIN marketplace_sku_mappings mapping ON mapping.tenant_id=listing.tenant_id
                   AND mapping.marketplace_connection_id=listing.marketplace_connection_id
                   AND mapping.marketplace_sku=listing.seller_sku AND mapping.status='ACTIVE'
-            """+LOCAL_MAPPING_AVAILABILITY+"""
+            """+LOCAL_MAPPING_AVAILABILITY+SUPPLIER_CONFIRMED+"""
               LEFT JOIN account_catalog_items account_item ON account_item.tenant_id=mapping.tenant_id
                   AND account_item.id=mapping.account_catalog_item_id
               LEFT JOIN global_catalog_products product ON product.id=account_item.global_product_id

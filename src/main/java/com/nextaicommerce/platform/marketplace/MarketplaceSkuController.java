@@ -139,7 +139,7 @@ public class MarketplaceSkuController {
         int requestedPage=goToPage==null?page:Math.max(0,goToPage-1);
         var skuPage=skus.list(tenantId, connectionId, q, normalizedStatus,
             normalizeSort(sort),"desc".equalsIgnoreCase(direction)?"desc":"asc",requestedPage, com.nextaicommerce.platform.web.TablePaging.size(size),filters);
-        model.addAttribute("skuPage",skuPage);
+        model.addAttribute("skuPage",skuPage);model.addAttribute("supplierConfirmationTimes",skus.supplierConfirmationTimes(tenantId,connectionId));
         var relationships=skus.relationshipPolicy(tenantId,connectionId);
         model.addAttribute("parentContexts",relationships.children());
         model.addAttribute("emptyParentContext",skuPage.total()==0?relationships.exactParent(q):null);

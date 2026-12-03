@@ -51,9 +51,11 @@
     dialog.querySelectorAll('[data-supplier-close]').forEach(node => { node.disabled = busy; });
     const editable = Boolean(current && dialog.dataset.canEdit !== 'false' && current.scope?.canEdit !== false);
     field('shippingTemplate').disabled = busy || !editable;
+    field('enabled').disabled = busy || !editable;
+    find('[data-supplier-save]').disabled = busy || !editable || !current?.shippingTemplate || Boolean(current?.setupError);
     find('[data-supplier-fields]').disabled = busy || !editable || !current?.shippingTemplate;
     find('[data-supplier-upload]').textContent=uploading?'Uploading…':'Upload inventory';
-    uploadForm.querySelectorAll('input,button').forEach(node => { node.disabled = busy || !editable || !current?.shippingTemplate || Boolean(current?.setupError); });
+    uploadForm.querySelectorAll('input,button').forEach(node => { node.disabled = busy || !editable || !current?.shippingTemplate || Boolean(current?.setupError) || (current?.config ? field('enabled').checked === Boolean(current.config.paused) : !field('enabled').checked); });
     find('[data-supplier-zero]').disabled = busy || !editable || !current?.config?.id;
     find('[data-supplier-resume]').disabled = busy || !editable || !current?.config?.id;
     find('[data-supplier-history]').disabled = busy || !current?.config?.id;
@@ -66,8 +68,9 @@
   function refreshTables() { window.NextAiTableWidget?.refresh(); window.NextAiPlatformControls?.enhance(dialog); }
   function render(data) {
     current = data; checkScope(data);
-    find('[data-supplier-fields]').hidden = !data.shippingTemplate;
+    find('[data-supplier-fields]').hidden = false;
     const config = data.config || {};
+    field('enabled').checked = Boolean(data.config) && !config.paused;
     const template = field('shippingTemplate'); template.replaceChildren(new Option('Choose shipping template', ''));
     for (const entry of data.shippingTemplates || []) template.add(new Option(entry.name + ' · ' + entry.skuCount + ' verified FBM SKUs', entry.name));
     template.value = data.shippingTemplate || ''; 
@@ -78,11 +81,12 @@
     find('[data-supplier-snapshot]').hidden = !saved;
     find('[data-supplier-snapshot]').textContent = saved ? (saved.timeBasis === 'UPLOAD_RECEIPT' ? 'Uploaded ' + date(saved.uploadedAt) + ' · Supplier stock time not recorded' : 'Supplier stock as of ' + date(saved.observedAt)) : '';
     const summary=data.publicationSummary;if(saved&&summary){find('[data-supplier-snapshot]').textContent+=' · Latest requests: '+text(summary.queued)+' queued · '+text(summary.confirmed)+' confirmed · '+text(summary.review)+' need review';find('[data-supplier-snapshot]').title='Latest request per configured SKU. Confirmation applies to the last requested target; orders can reduce Amazon quantity afterward.';}
+    if(saved){const node=find('[data-supplier-snapshot]');node.title=node.textContent+' · Confirmation applies to the last requested target; orders can reduce Amazon quantity afterward.';node.setAttribute('aria-label',node.title);node.textContent='Last upload '+date(saved.uploadedAt || saved.observedAt)+' · Accepted';}
     const latest = find('[data-supplier-latest-import]'), imported = data.latestImport;
-    latest.hidden = !imported;
+    latest.hidden = !imported || imported.state === 'ACCEPTED';
     latest.textContent = imported ? 'Latest import · ' + label(imported.state) + (imported.errors?.length ? ' · ' + imported.errors.join('; ') : '') : '';
     for (const name of ['threshold','fixedQuantity']) field(name).value = config[name] == null ? '' : String(config[name]);
-    find('[data-supplier-import-section]').hidden = !data.shippingTemplate;
+    find('[data-supplier-import-section]').hidden = false;
     find('[data-supplier-config-actions]').hidden = !config.id;
     find('[data-supplier-resume]').hidden = !config.paused;
     find('[data-supplier-action-scope]').textContent = [data.scope?.accountName || 'Selected account', data.scope?.storeName || 'Selected store', data.shippingTemplate || config.shippingTemplate, (data.members || []).length + ' configured SKUs'].filter(Boolean).join(' · ');
@@ -91,7 +95,7 @@
     controls(); refreshTables();
   }
   async function load(shippingTemplate, token) {
-    const query = new URLSearchParams({...origin(), ...(shippingTemplate ? {shippingTemplate} : {})});
+    const query = new URLSearchParams({...origin(), ...(shippingTemplate !== undefined ? {shippingTemplate} : {})});
     const result = await request('/config?' + query);
     if (sequence !== token || !dialog.open) return;
     render(result);
@@ -101,8 +105,8 @@
     const token = ++sequence;
     opener = trigger; current = null; busy = false;
     configForm.reset(); uploadForm.reset();
-    find('[data-supplier-fields]').hidden = true;
-    find('[data-supplier-import-section]').hidden = true;
+    find('[data-supplier-fields]').hidden = false;
+    find('[data-supplier-import-section]').hidden = false;
     find('[data-supplier-config-actions]').hidden = true;
     find('[data-supplier-latest-import]').hidden = true;
     find('[data-supplier-snapshot]').textContent = '';
@@ -111,7 +115,7 @@
     message('Loading Virtual Inventory Config…'); controls();
     window.NextAiDialogs?.enhance(dialog);
     if (!dialog.open) dialog.showModal();
-    try { await load('', token); if (token === sequence) message(current?.setupError || '', Boolean(current?.setupError)); }
+    try { await load(undefined, token); if (token === sequence) message(current?.setupError || '', Boolean(current?.setupError)); }
     catch (error) { if (token === sequence && dialog.open) message(error.message, true); }
   }
   async function action(operation, success) {
@@ -126,7 +130,12 @@
     } catch (error) { if (token === sequence && dialog.open) message(error.message, true); }
     finally { if (token === sequence) { busy = false; controls(); } }
   }
-  configForm.addEventListener('submit', event => event.preventDefault());
+  field('enabled').addEventListener('change', controls);
+  configForm.addEventListener('submit', event => {
+    event.preventDefault();if(busy || !current?.shippingTemplate || find('[data-supplier-save]').disabled || !configForm.reportValidity())return;
+    const data={shippingTemplate:current.shippingTemplate,threshold:field('threshold').value,maskedQuantity:field('fixedQuantity').value,expectedConfigId:current.config?.id || null,expectedRevision:current.config?.revision || 0,enabled:field('enabled').checked};
+    action(()=>post('/config',data),'Configuration saved. Quantity updates follow the saved pause state; turning on does not refill quantities.');
+  });
   uploadForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (find('[data-supplier-upload]').disabled || busy || !current?.shippingTemplate || !configForm.reportValidity() || !uploadForm.reportValidity()) return;
@@ -180,7 +189,7 @@
     if (busy) return;
     const selected = field('shippingTemplate').value, token = ++sequence;
     current = null;
-    for (const selector of ['[data-supplier-import-section]','[data-supplier-config-actions]','[data-supplier-latest-import]','[data-supplier-fields]']) find(selector).hidden = true;
+    for (const selector of ['[data-supplier-config-actions]','[data-supplier-latest-import]']) find(selector).hidden = true;
     for (const selector of ['[data-supplier-mode]','[data-supplier-snapshot]','[data-supplier-latest-import]','[data-supplier-action-scope]']) find(selector).textContent = '';
     busy = true; controls(); message('Loading shipping template…');
     try { await load(selected, token); if (token === sequence) message(current?.setupError || '', Boolean(current?.setupError)); }

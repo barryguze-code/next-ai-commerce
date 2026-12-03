@@ -12,7 +12,7 @@
       </header>
       <div class="dialog-body catalog-form">
         <p data-supplier-feedback role="status" hidden></p>
-        <form id="supplier-config-form">
+        <form id="supplier-config-form"><label class="supplier-enable"><input type="checkbox" name="enabled" aria-describedby="supplier-enable-help">Use virtual inventory</label><small id="supplier-enable-help" class="cell-note">Off sets quantities to zero and pauses updates. Turning on does not refill quantities.</small>
           <label>Shipping template<select name="shippingTemplate" aria-label="Shipping template" data-standard-choice required><option value="">Choose shipping template</option></select></label>
           <fieldset class="credential-fields" data-supplier-fields disabled>
             <div class="form-pair">
@@ -31,14 +31,14 @@
             <button type="submit" class="primary-button" data-supplier-upload>Upload inventory</button>
           </form>
         </section>
-        <div class="dialog-actions" data-supplier-config-actions hidden>
+        <div class="supplier-config-actions" data-supplier-config-actions hidden>
           <button type="button" class="secondary-button" data-supplier-history>History</button>
           <p class="cell-note" data-supplier-action-scope></p>
           <button type="button" class="secondary-button" data-supplier-zero>Zero all &amp; pause</button>
           <button type="button" class="secondary-button" data-supplier-resume hidden>Resume</button>
         </div>
       </div>
-      <footer class="dialog-actions"><button type="button" class="secondary-button" data-supplier-close>Close</button></footer>
+      <footer class="dialog-actions"><button type="button" class="secondary-button" data-supplier-close>Close</button><button type="submit" form="supplier-config-form" class="primary-button" data-supplier-save>Save configuration</button></footer>
     </div>
   </dialog>
   <dialog id="supplier-history-dialog" class="invite-dialog inventory-history-dialog" aria-labelledby="supplier-history-title">
