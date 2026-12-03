@@ -8,7 +8,8 @@ import tools.jackson.databind.ObjectMapper;
 public class SkuHunterEstimates {
  public record Row(SkuHunterEligibility.Item item,String category,String baseKey,String image,
                    String packageLabel,String packageBasis,SkuHunterEstimate.Result estimate,
-                   BigDecimal buybox,Instant buyboxAt,BigDecimal markup,List<String> sources,Forecast forecast,PackagePlanning planning){
+                   BigDecimal buybox,Instant buyboxAt,BigDecimal markup,List<String> sources,Forecast forecast,PackagePlanning planning,boolean knownGlutenFreeLabel){
+  public Row(SkuHunterEligibility.Item i,String c,String b,String image,String label,String basis,SkuHunterEstimate.Result e,BigDecimal box,Instant at,BigDecimal markup,List<String> sources,Forecast forecast,PackagePlanning planning){this(i,c,b,image,label,basis,e,box,at,markup,sources,forecast,planning,false);}
   public Row(SkuHunterEligibility.Item i,String c,String b,String image,String label,String basis,SkuHunterEstimate.Result e,BigDecimal box,Instant at,BigDecimal markup,List<String> sources,Forecast forecast){this(i,c,b,image,label,basis,e,box,at,markup,sources,forecast,null);}
   public Row(SkuHunterEligibility.Item item,String category,String baseKey,String image,String packageLabel,String packageBasis,SkuHunterEstimate.Result estimate,BigDecimal buybox,Instant buyboxAt,BigDecimal markup,List<String> sources){this(item,category,baseKey,image,packageLabel,packageBasis,estimate,buybox,buyboxAt,markup,sources,null);}
   public String imageDescription(){return sources.stream().filter(v->v.startsWith("Product image: ")).map(v->v.substring(15)).findFirst().orElse(image!=null&&image.startsWith("/app/catalog/")?"Owner account reference · main-image match needs review":"Product reference photo");}
@@ -37,7 +38,12 @@ public class SkuHunterEstimates {
  public SkuHunterEstimates(JdbcTemplate jdbc,PackingPackageNames names,ProfitCostRepository costs,ObjectMapper json){this.jdbc=jdbc;this.names=names;this.costs=costs;this.json=json;}
  public List<Group> groups(UUID tenant,UUID store,List<SkuHunterRepository.Batch> batches){
   var facts=jdbc.queryForList("""
-   SELECT c.id,c.category,c.base_product_key,coalesce(CASE WHEN uploaded.account_catalog_item_id IS NOT NULL THEN '/app/catalog/products/'||c.account_item_id||'/image' END,nullif(btrim(c.image_url),'')) image_url,k.*,p.markup_rate,p.source_reference policy_source,p.approved_at
+   SELECT c.id,c.category,c.base_product_key,coalesce(CASE WHEN uploaded.account_catalog_item_id IS NOT NULL THEN '/app/catalog/products/'||c.account_item_id||'/image' END,nullif(btrim(c.image_url),'')) image_url,k.*,p.markup_rate,p.source_reference policy_source,p.approved_at,
+   EXISTS(SELECT 1 FROM catalog_product_facts dietary JOIN account_catalog_items mapped ON mapped.global_product_id=dietary.global_product_id AND mapped.tenant_id=c.tenant_id AND mapped.id=c.account_item_id
+     WHERE dietary.id=(SELECT latest.id FROM catalog_product_facts latest WHERE latest.global_product_id=mapped.global_product_id AND latest.field_key='DIETARY' ORDER BY latest.checked_date DESC,latest.created_at DESC,latest.id DESC LIMIT 1)
+       AND dietary.source_kind='OFFICIAL_BRAND' AND dietary.identity_verified AND dietary.claim_status='DRAFT'
+       AND lower(regexp_replace(dietary.value,'[^A-Za-z]','','g'))='glutenfree'
+       AND EXISTS(SELECT 1 FROM global_product_identifiers identifier WHERE identifier.global_product_id=mapped.global_product_id AND identifier.identity_key=catalog_identifier_key('UPC',c.upc))) known_gluten_free_label
    FROM sku_hunter_candidates c JOIN sku_hunter_batches b ON b.tenant_id=c.tenant_id AND b.marketplace_connection_id=c.marketplace_connection_id AND b.id=c.batch_id AND b.superseded_by IS NULL LEFT JOIN sku_hunter_candidate_costs k
     ON k.tenant_id=c.tenant_id AND k.marketplace_connection_id=c.marketplace_connection_id AND k.candidate_id=c.id
    LEFT JOIN account_catalog_product_images uploaded ON uploaded.tenant_id=c.tenant_id AND uploaded.account_catalog_item_id=c.account_item_id
@@ -88,7 +94,7 @@ public class SkuHunterEstimates {
      planning=new PackagePlanning(suggestedPackage,shipping,"USD",null,"Cost-class placeholder only; split-parcel or insulated shipping must be priced. No calculated price or profit.",held,true);
     }
     String image=safeImage(text(f,"image_url",""));var savedImage=savedImages.get(item.candidate().id());if(image==null&&savedImage!=null){image=savedImage.url();sources.add("Product image: "+savedImage.description());}
-    var row=new Row(item,category,text(f,"base_product_key",item.candidate().id().toString()),image,packageLabel,basis,estimate,buybox,buyboxAt,markup,List.copyOf(sources),forecast,planning);
+    var row=new Row(item,category,text(f,"base_product_key",item.candidate().id().toString()),image,packageLabel,basis,estimate,buybox,buyboxAt,markup,List.copyOf(sources),forecast,planning,Boolean.TRUE.equals(f.get("known_gluten_free_label")));
     categories.computeIfAbsent(category,k->new ArrayList<>()).add(row);
    }
    if(categories.isEmpty())categories.put("Review",List.of());
