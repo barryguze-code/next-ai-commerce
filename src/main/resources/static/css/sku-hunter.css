@@ -1,6 +1,6 @@
 /* Actual Purchasing identity, merchant and price components; only the child column grid differs. */
-.sku-hunter-workspace .hunter-proposal-line{grid-template-columns:minmax(430px,3fr) minmax(90px,.6fr) minmax(130px,.8fr) minmax(150px,1fr) minmax(130px,1fr)}
-.sku-hunter-workspace .hunter-kehe-inventory .hunter-proposal-line{grid-template-columns:minmax(430px,3fr) minmax(90px,.6fr) minmax(130px,.8fr) minmax(100px,.65fr) minmax(150px,1fr) minmax(130px,1fr)}
+.sku-hunter-workspace .hunter-proposal-line{grid-template-columns:minmax(430px,3fr) minmax(90px,.6fr) minmax(130px,.8fr) minmax(150px,1fr) minmax(130px,1fr) minmax(74px,.4fr)}
+.sku-hunter-workspace .hunter-kehe-inventory .hunter-proposal-line{grid-template-columns:minmax(430px,3fr) minmax(90px,.6fr) minmax(130px,.8fr) minmax(100px,.65fr) minmax(150px,1fr) minmax(130px,1fr) minmax(74px,.4fr)}
 .sku-hunter-workspace .rp-sku-details{overflow-x:auto}
 .sku-hunter-workspace .rp-detail-row .rp-sku-line{background:transparent}
 .sku-hunter-workspace .product-avatar,.sku-hunter-workspace .table-overview-picture{display:grid;place-items:center;width:80px;height:80px;max-width:80px;max-height:80px;overflow:hidden;flex:none}

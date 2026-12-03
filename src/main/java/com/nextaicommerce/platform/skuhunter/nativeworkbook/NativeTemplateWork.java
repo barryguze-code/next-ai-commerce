@@ -16,7 +16,7 @@ public class NativeTemplateWork{
   if(filename==null||!filename.toLowerCase(Locale.ROOT).endsWith(".xlsm")||filename.contains("/")||filename.contains("\\")||source==null||source.isBlank())throw new IllegalArgumentException("Native source filename/reference invalid.");
   if(jdbc.update("INSERT INTO sku_hunter_native_templates(id,tenant_id,marketplace_connection_id,marketplace_id,language_tag,product_type,schema_kind,template_version,filename,mime,sha256,bytes,column_contract,contract_sha256,source_reference) VALUES(?,?,?,?,?,?,?,?,?,'application/vnd.ms-excel.sheet.macroEnabled.12',?,?,?::jsonb,?,?)",template,tenant,store,market,language,type,schema,contract.version(),filename,templateSha,pristine,contractJson,contractSha,source)!=1)throw new IllegalArgumentException("Native template registration failed.");return template;
  }
- NativeTemplateContract pinnedContract(Map<String,Object> registered,byte[] pristine){
+ public NativeTemplateContract pinnedContract(Map<String,Object> registered,byte[] pristine){
   if(!sha(pristine).equals(registered.get("sha256")))throw new IllegalArgumentException("Pristine native template hash changed.");
   if(registered.get("column_contract")==null)throw new IllegalArgumentException("Registered column contract is missing.");
   var pinned=json.readValue(registered.get("column_contract").toString(),NativeTemplateContract.class);
@@ -25,6 +25,7 @@ public class NativeTemplateWork{
   if(!pinned.marketplace().equals(shape.marketplace())||!pinned.language().equals(shape.language())||!pinned.productType().equals(shape.productType())||!pinned.schema().equals(shape.schema())||!pinned.version().equals(shape.version())||pinned.labelRow()!=shape.labelRow()||pinned.attributeRow()!=shape.attributeRow()||pinned.dataRow()!=shape.dataRow()||!pinned.conditionLists().equals(shape.conditionLists())||!pinned.columns().stream().map(NativeTemplateWork::nativeColumn).toList().equals(shape.columns().stream().map(NativeTemplateWork::nativeColumn).toList()))throw new IllegalArgumentException("Registered column contract differs from its exact native workbook.");
   return pinned;
  }
+ public static boolean parentValuesMatch(NativeInput parent,NativeTemplateContract before,NativeTemplateContract after,Map<String,String> actual){if(!parent.role().equals("PARENT")||before.columns().size()!=after.columns().size())return false;for(int n=0;n<before.columns().size();n++){var a=before.columns().get(n);var b=after.columns().get(n);if(!nativeColumn(a).equals(nativeColumn(b)))return false;String old=NativeValues.expected(parent,a),next=NativeValues.expected(parent,b);if(!old.equals(next)||!old.equals(actual.getOrDefault(a.address(),"")))return false;}return true;}
  private static NativeTemplateContract.Column nativeColumn(NativeTemplateContract.Column c){return new NativeTemplateContract.Column(c.key(),c.label(),c.address(),c.description(),c.requirement(),c.requiredFormula(),c.inapplicableFormula(),c.allowedValues(),c.aliases(),c.validation(),null);}
  @Transactional public UUID registerDraft(UUID tenant,UUID store,UUID batch,UUID priorFile,UUID template,List<NativeInput> inputs,byte[] generated,String filename,String inputSha,String source){
   scope(tenant);jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?::text,0))",Object.class,tenant+":"+store+":sku-hunter-run");

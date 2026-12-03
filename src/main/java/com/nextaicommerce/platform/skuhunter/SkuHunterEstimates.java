@@ -11,6 +11,7 @@ public class SkuHunterEstimates {
                    BigDecimal buybox,Instant buyboxAt,BigDecimal markup,List<String> sources,Forecast forecast,PackagePlanning planning){
   public Row(SkuHunterEligibility.Item i,String c,String b,String image,String label,String basis,SkuHunterEstimate.Result e,BigDecimal box,Instant at,BigDecimal markup,List<String> sources,Forecast forecast){this(i,c,b,image,label,basis,e,box,at,markup,sources,forecast,null);}
   public Row(SkuHunterEligibility.Item item,String category,String baseKey,String image,String packageLabel,String packageBasis,SkuHunterEstimate.Result estimate,BigDecimal buybox,Instant buyboxAt,BigDecimal markup,List<String> sources){this(item,category,baseKey,image,packageLabel,packageBasis,estimate,buybox,buyboxAt,markup,sources,null);}
+  public String imageDescription(){return sources.stream().filter(v->v.startsWith("Product image: ")).map(v->v.substring(15)).findFirst().orElse(image!=null&&image.startsWith("/app/catalog/")?"Owner account reference · main-image match needs review":"Product reference photo");}
   public SkuHunterEligibility.Candidate candidate(){return item.candidate();}
   public SkuHunterEligibility.Verdict eligibility(){return item.eligibility();}
  }
@@ -36,7 +37,7 @@ public class SkuHunterEstimates {
  public SkuHunterEstimates(JdbcTemplate jdbc,PackingPackageNames names,ProfitCostRepository costs,ObjectMapper json){this.jdbc=jdbc;this.names=names;this.costs=costs;this.json=json;}
  public List<Group> groups(UUID tenant,UUID store,List<SkuHunterRepository.Batch> batches){
   var facts=jdbc.queryForList("""
-   SELECT c.id,c.category,c.base_product_key,coalesce(nullif(btrim(c.image_url),''),CASE WHEN uploaded.account_catalog_item_id IS NOT NULL THEN '/app/catalog/products/'||c.account_item_id||'/image' END) image_url,k.*,p.markup_rate,p.source_reference policy_source,p.approved_at
+   SELECT c.id,c.category,c.base_product_key,coalesce(CASE WHEN uploaded.account_catalog_item_id IS NOT NULL THEN '/app/catalog/products/'||c.account_item_id||'/image' END,nullif(btrim(c.image_url),'')) image_url,k.*,p.markup_rate,p.source_reference policy_source,p.approved_at
    FROM sku_hunter_candidates c JOIN sku_hunter_batches b ON b.tenant_id=c.tenant_id AND b.marketplace_connection_id=c.marketplace_connection_id AND b.id=c.batch_id AND b.superseded_by IS NULL LEFT JOIN sku_hunter_candidate_costs k
     ON k.tenant_id=c.tenant_id AND k.marketplace_connection_id=c.marketplace_connection_id AND k.candidate_id=c.id
    LEFT JOIN account_catalog_product_images uploaded ON uploaded.tenant_id=c.tenant_id AND uploaded.account_catalog_item_id=c.account_item_id
@@ -44,6 +45,7 @@ public class SkuHunterEstimates {
    WHERE c.tenant_id=? AND c.marketplace_connection_id=? ORDER BY c.batch_id,c.sort_order,c.id LIMIT 2001
    """,tenant,store);
   if(facts.size()>2000)throw new IllegalArgumentException("Narrow the candidate estimate set");
+  var savedImages=SkuHunterImages.load(jdbc,json,tenant,store);
   var byId=new HashMap<UUID,Map<String,Object>>();for(var f:facts)byId.put((UUID)f.get("id"),f);
   var choices=facts.stream().anyMatch(f->f.get("package_names")!=null&&!f.get("package_names").toString().equals("[]"))?names.choices(tenant,costs.rates(tenant),LocalDate.now(ZoneId.of("America/Los_Angeles"))):List.<PackingPackageNames.Choice>of();
   var output=new ArrayList<Group>();
@@ -85,7 +87,8 @@ public class SkuHunterEstimates {
      var held=heldPackageEstimate(unit,item.candidate().pack());
      planning=new PackagePlanning(suggestedPackage,shipping,"USD",null,"Cost-class placeholder only; split-parcel or insulated shipping must be priced. No calculated price or profit.",held,true);
     }
-    var row=new Row(item,category,text(f,"base_product_key",item.candidate().id().toString()),safeImage(text(f,"image_url","")),packageLabel,basis,estimate,buybox,buyboxAt,markup,List.copyOf(sources),forecast,planning);
+    String image=safeImage(text(f,"image_url",""));var savedImage=savedImages.get(item.candidate().id());if(image==null&&savedImage!=null){image=savedImage.url();sources.add("Product image: "+savedImage.description());}
+    var row=new Row(item,category,text(f,"base_product_key",item.candidate().id().toString()),image,packageLabel,basis,estimate,buybox,buyboxAt,markup,List.copyOf(sources),forecast,planning);
     categories.computeIfAbsent(category,k->new ArrayList<>()).add(row);
    }
    if(categories.isEmpty())categories.put("Review",List.of());

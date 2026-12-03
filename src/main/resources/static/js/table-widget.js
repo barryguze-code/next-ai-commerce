@@ -45,6 +45,20 @@ function gridColumns(root){
   root.querySelectorAll('[data-column]').forEach((el,index)=>{if(!seen.has(el.dataset.column))seen.set(el.dataset.column,metadata(el,index))});
   return [...seen.values()];
 }
+function decorateRecordActionEntries(content,menu){
+content.querySelectorAll('a,button').forEach(control=>{
+          if(control.closest('.table-action-heading'))return;
+          control.classList.add('table-action-entry');
+          const icon=document.createElement('span');icon.className='table-action-icon';icon.setAttribute('aria-hidden','true');
+          icon.textContent=control.dataset.actionIcon||(control.matches('[data-open-selection]')?'⇉':menu?'↗':'±');
+          if(control.dataset.actionKey&&window.NextAiIcons)icon.replaceChildren(window.NextAiIcons.create('action:'+control.dataset.actionKey));
+          if(control.dataset.actionImage?.startsWith('/images/platform/table/')){const img=document.createElement('img');img.src=control.dataset.actionImage;img.alt='';img.width=24;img.height=24;img.style.objectFit='contain';icon.replaceChildren(img);}
+          const label=document.createElement('span');label.className='table-action-label';
+          const strong=document.createElement('strong');strong.textContent=control.textContent.trim()||control.getAttribute('aria-label')||control.title||'Open';
+          const small=document.createElement('small');small.textContent=control.dataset.actionDescription||(control.matches('[data-open-selection]')?'Open your checked documents in one workspace':menu?(document.body.classList.contains('platform-standard-tables')?'Open this record’s settings':'Open only this document; keep your selection'):'Update stock for the mapped products');
+          label.append(strong,small);control.replaceChildren(icon,label);
+        });
+}
 function prepareContextColumn(root){
   const isTable=root.matches('table'),header=root.querySelector(isTable?'thead tr':'.table-grid-header');
   if(!header||header.querySelector('[data-column=record-context]'))return;
@@ -135,18 +149,7 @@ function prepareContextColumn(root){
         header.append(copy,close);panel.prepend(header);
         if(menu){menu.querySelector(':scope > strong')?.remove();menu.querySelector(':scope > p')?.remove();}
         else content.querySelector(':scope > span:first-child')?.remove();
-        content.querySelectorAll('a,button').forEach(control=>{
-          if(control.closest('.table-action-heading'))return;
-          control.classList.add('table-action-entry');
-          const icon=document.createElement('span');icon.className='table-action-icon';icon.setAttribute('aria-hidden','true');
-          icon.textContent=control.dataset.actionIcon||(control.matches('[data-open-selection]')?'⇉':menu?'↗':'±');
-          if(control.dataset.actionKey&&window.NextAiIcons)icon.replaceChildren(window.NextAiIcons.create('action:'+control.dataset.actionKey));
-          if(control.dataset.actionImage?.startsWith('/images/platform/table/')){const img=document.createElement('img');img.src=control.dataset.actionImage;img.alt='';img.width=24;img.height=24;img.style.objectFit='contain';icon.replaceChildren(img);}
-          const label=document.createElement('span');label.className='table-action-label';
-          const strong=document.createElement('strong');strong.textContent=control.textContent.trim()||control.getAttribute('aria-label')||control.title||'Open';
-          const small=document.createElement('small');small.textContent=control.dataset.actionDescription||(control.matches('[data-open-selection]')?'Open your checked documents in one workspace':menu?(document.body.classList.contains('platform-standard-tables')?'Open this record’s settings':'Open only this document; keep your selection'):'Update stock for the mapped products');
-          label.append(strong,small);control.replaceChildren(icon,label);
-        });
+        decorateRecordActionEntries(content,menu);
         details.append(summary,panel);cell.append(details);
         details.addEventListener('toggle',()=>{if(!details.open){if(panel.matches(':popover-open'))panel.hidePopover();return;}if(document.body.classList.contains('platform-standard-tables')){panel.setAttribute('popover','manual');panel.style.margin='0';panel.style.inset='auto';if(!panel.matches(':popover-open'))panel.showPopover();}if(details.open){const box=summary.getBoundingClientRect();panel.style.top=Math.max(12,Math.min(box.bottom+6,innerHeight-panel.offsetHeight-12))+'px';panel.style.left=Math.max(12,Math.min(box.right+8,innerWidth-panel.offsetWidth-12))+'px'}});
         details.addEventListener('keydown',event=>{if(event.key==='Escape'){details.open=false;summary.focus()}});
@@ -165,14 +168,14 @@ function prepareContextColumn(root){
   }
   if(!isTable)root.querySelectorAll('.order-actions').forEach(el=>el.hidden=true);
 }
-function suggestionActions(row,rail){if(rail.querySelector('.table-row-warning,[data-context-action]'))return;
+function suggestionActions(row,rail,menu=null){if(rail.querySelector('.table-row-warning,[data-context-action]'))return;
       const label=row.dataset.title||row.dataset.product||row.querySelector('strong')?.textContent||'Record';
       const details=document.createElement('details');details.className='table-row-warning';
       const trigger=document.createElement('summary');trigger.setAttribute('aria-label','Actions for '+label);trigger.title='Actions and suggestions';actionTrigger(trigger,false);
       const panel=document.createElement('div');panel.className='table-warning-panel';panel.dataset.title=label;panel.setAttribute('popover','manual');
       const header=document.createElement('header');header.className='table-action-heading';
-      const copy=document.createElement('div'),title=document.createElement('strong'),hint=document.createElement('small');title.textContent=label;hint.textContent='Have an idea for this record? Share it with R&D.';copy.append(title,hint);
-      const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Close actions');close.onclick=()=>{details.open=false;trigger.focus()};header.append(copy,close);panel.append(header);
+      const copy=document.createElement('div'),title=document.createElement('strong'),hint=document.createElement('small');title.textContent=label;hint.textContent='Have an idea for this record? Share it with R&D.';copy.append(title);if(!menu)copy.append(hint);
+      const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Close actions');close.onclick=()=>{details.open=false;trigger.focus()};header.append(copy,close);panel.append(header);if(menu){decorateRecordActionEntries(menu,menu);panel.append(menu);}
       details.append(trigger,panel);rail.append(details);details.addEventListener('click',event=>event.stopPropagation());
       details.addEventListener('toggle',()=>{
         if(!details.open){if(panel.matches(':popover-open'))panel.hidePopover();return;}

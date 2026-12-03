@@ -14,6 +14,7 @@ import com.nextaicommerce.platform.web.*;
 @RequestMapping("/app/sku-hunter")
 public class SkuHunterController {
  @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.skuhunter.nativeworkbook.NativeShippingTemplateRevision shippingRevision;
+ @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.skuhunter.nativeworkbook.NativeProductFactRevision productFactRevision;
  private final WorkspaceAccessRepository workspace;private final SkuHunterRepository hunter;private SkuHunterFiles files;private SkuHunterWorkspace hunterWorkspace;
  public SkuHunterController(WorkspaceAccessRepository workspace,SkuHunterRepository hunter){this.workspace=workspace;this.hunter=hunter;}
  @org.springframework.beans.factory.annotation.Autowired public SkuHunterController(WorkspaceAccessRepository workspace,SkuHunterRepository hunter,SkuHunterFiles files,SkuHunterWorkspace hunterWorkspace){this(workspace,hunter);this.files=files;this.hunterWorkspace=hunterWorkspace;}
@@ -39,6 +40,9 @@ public class SkuHunterController {
  }
  record ShippingSelection(String shippingTemplate,String expectedSha,String originScope){}
  private void origin(Scope s,String expected){if(!Objects.equals(s.tenant()+":"+s.store(),expected))throw new ResponseStatusException(HttpStatus.CONFLICT,"The selected account or store changed. Reopen SKU Hunter.");}
+ record ProductFactSelection(String originScope,String expectedSha,String factsSha256){}
+ @GetMapping("/files/{id}/product-fact-revision") @ResponseBody Map<String,Object> productFactOptions(@PathVariable UUID id,@RequestParam String originScope,HttpSession session,Authentication actor){var s=scope(session,actor,false);origin(s,originScope);return productFactRevision.options(s.tenant(),s.store(),id);}
+ @PostMapping("/files/{id}/product-fact-revision") @ResponseBody Map<String,Object> productFactRevision(@PathVariable UUID id,@RequestBody ProductFactSelection request,HttpSession session,Authentication actor){var s=scope(session,actor,true);origin(s,request.originScope());return productFactRevision.prepare(s.tenant(),s.store(),s.market(),id,request.expectedSha(),request.factsSha256(),actor.getName());}
  @GetMapping("/files/{id}/shipping-templates") @ResponseBody Map<String,Object> shippingTemplates(@PathVariable UUID id,@RequestParam String originScope,HttpSession session,Authentication actor){var s=scope(session,actor,false);origin(s,originScope);return shippingRevision.options(s.tenant(),s.store(),s.market(),id);}
  @PostMapping("/files/{id}/shipping-template-revision") @ResponseBody Map<String,Object> shippingRevision(@PathVariable UUID id,@RequestBody ShippingSelection request,HttpSession session,Authentication actor){var s=scope(session,actor,true);origin(s,request.originScope());return shippingRevision.prepare(s.tenant(),s.store(),s.market(),id,request.expectedSha(),request.shippingTemplate(),actor.getName());}
  @PostMapping("/files/{id}/template")
