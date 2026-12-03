@@ -51,6 +51,17 @@ public class SupplierInventoryRepository {
             result.add(Map.of("name",name,"skuCount",members.size(),"members",clean(new ArrayList<>(members.values()))));}
         return List.copyOf(result);
     }
+    /** Dialog options are observed/saved names, not an inventory-eligibility recalculation. */
+    private List<Map<String,Object>> templateOptions(Scope s){
+        return jdbc.queryForList("""
+          SELECT merchant_shipping_group AS name FROM amazon_listings
+          WHERE tenant_id=? AND marketplace_connection_id=? AND marketplace_id=?
+            AND upper(coalesce(fulfillment_channel,'')) IN ('MFN','FBM','DEFAULT','MERCHANT')
+            AND nullif(btrim(merchant_shipping_group),'') IS NOT NULL AND seller_sku<>ALL(?::text[])
+          UNION SELECT shipping_template FROM supplier_inventory_configs WHERE tenant_id=? AND marketplace_connection_id=? AND marketplace_id=?
+          ORDER BY name
+          """,String.class,s.account(),s.store(),s.market(),relationships.load(s.account(),s.store()).parents().toArray(String[]::new),s.account(),s.store(),s.market()).stream().map(name->Map.<String,Object>of("name",name)).toList();
+    }
     private String selectedTemplate(List<Map<String,Object>> templates,String selected) {
         if(selected==null||selected.isBlank())return null;
         if(templates.stream().noneMatch(t->selected.equals(t.get("name"))))throw new IllegalArgumentException("Choose an observed FBM shipping template in this Amazon store.");
@@ -68,9 +79,9 @@ public class SupplierInventoryRepository {
     }
     @Transactional(readOnly=true)
     public Map<String,Object> view(Scope s,String shippingTemplate) {
-        scope(s.account());var options=templates(s);
+        scope(s.account());var options=templateOptions(s);
         if(shippingTemplate==null){var saved=jdbc.queryForList("SELECT shipping_template FROM supplier_inventory_configs WHERE tenant_id=? AND marketplace_connection_id=? AND marketplace_id=?",String.class,s.account(),s.store(),s.market());if(saved.size()==1)shippingTemplate=saved.getFirst();}
-        String selected=selectedTemplate(options,shippingTemplate);var out=new LinkedHashMap<String,Object>();out.put("scope",s);out.put("mode",live()?"LIVE":"DRY_RUN");out.put("shippingTemplates",options);out.put("shippingTemplate",selected);out.put("eligibleMembers",options.stream().filter(t->Objects.equals(selected,t.get("name"))).map(t->t.get("members")).findFirst().orElse(List.of()));
+        String selected=selectedTemplate(options,shippingTemplate);var out=new LinkedHashMap<String,Object>();out.put("scope",s);out.put("mode",live()?"LIVE":"DRY_RUN");out.put("shippingTemplates",options);out.put("shippingTemplate",selected);out.put("eligibleMembers",List.of());
         var found=jdbc.queryForList("SELECT id FROM supplier_inventory_configs WHERE tenant_id=? AND marketplace_connection_id=? AND marketplace_id=? AND shipping_template=?",s.account(),s.store(),s.market(),selected);
         out.put("config",null);out.put("members",List.of());out.put("lastSnapshot",null);out.put("latestImport",null);
         if(!found.isEmpty()){

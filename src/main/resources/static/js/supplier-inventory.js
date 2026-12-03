@@ -72,7 +72,7 @@
     const config = data.config || {};
     field('enabled').checked = Boolean(data.config) && !config.paused;
     const template = field('shippingTemplate'); template.replaceChildren(new Option('Choose shipping template', ''));
-    for (const entry of data.shippingTemplates || []) template.add(new Option(entry.name + ' · ' + entry.skuCount + ' verified FBM SKUs', entry.name));
+    for (const entry of data.shippingTemplates || []) template.add(new Option(entry.name, entry.name));
     template.value = data.shippingTemplate || ''; 
     find('[data-supplier-identity]').textContent = [data.scope?.accountName || 'Selected account', data.scope?.storeName || 'Selected Amazon store'].join(' · ');
     const mode = data.mode === 'LIVE' ? 'Live' : data.mode === 'DRY_RUN' ? 'Simulated' : 'Publication status unavailable';

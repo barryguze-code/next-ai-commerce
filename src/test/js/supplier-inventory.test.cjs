@@ -18,7 +18,7 @@ async function open(x,data=x.data){const pending=x.w.NextAiSupplierInventory.ope
 function upload(x){const form=x.d.querySelector('#supplier-upload-form');Object.defineProperty(form.elements.file,'files',{value:[new x.w.File(['data'],'daily.xlsx')]});form.reportValidity=()=>true;x.d.querySelector('#supplier-config-form').reportValidity=()=>true;form.dispatchEvent(new x.w.Event('submit',{cancelable:true}));}
 test('marketplace load is read-only, human scoped and has no automatic template choice',async()=>{
  const x=setup();await open(x,{...x.data,shippingTemplate:null,config:null,eligibleMembers:[],members:[]});
- assert.doesNotMatch(x.requests[0].url,/sku=/);assert.equal(x.enhanced(),1);assert.equal(x.d.querySelector('[name=shippingTemplate]').value,'');assert.equal(x.find('[data-supplier-fields]').hidden,false);assert.equal(x.find('[data-supplier-import-section]').hidden,false);assert.equal(x.find('[data-supplier-fields]').disabled,true);assert.equal(x.requests.length,1);x.w.close();
+ assert.doesNotMatch(x.requests[0].url,/sku=/);assert.equal(x.enhanced(),1);assert.equal(x.d.querySelector('[name=shippingTemplate]').value,'');assert.doesNotMatch(x.d.querySelector('[name=shippingTemplate]').textContent,/verified FBM SKUs/);assert.equal(x.find('[data-supplier-fields]').hidden,false);assert.equal(x.find('[data-supplier-import-section]').hidden,false);assert.equal(x.find('[data-supplier-fields]').disabled,true);assert.equal(x.requests.length,1);x.w.close();
 });
 test('Virtual Inventory Config contains business controls without technical source plumbing or empty status rows',async()=>{
  const x=setup();await open(x);assert.match(x.d.querySelector('#supplier-inventory-title').textContent,/Virtual Inventory Config/);assert.match(fragment,/Masked qty/);
