@@ -36,9 +36,10 @@ public class SkuHunterEstimates {
  public SkuHunterEstimates(JdbcTemplate jdbc,PackingPackageNames names,ProfitCostRepository costs,ObjectMapper json){this.jdbc=jdbc;this.names=names;this.costs=costs;this.json=json;}
  public List<Group> groups(UUID tenant,UUID store,List<SkuHunterRepository.Batch> batches){
   var facts=jdbc.queryForList("""
-   SELECT c.id,c.category,c.base_product_key,c.image_url,k.*,p.markup_rate,p.source_reference policy_source,p.approved_at
+   SELECT c.id,c.category,c.base_product_key,coalesce(nullif(btrim(c.image_url),''),CASE WHEN uploaded.account_catalog_item_id IS NOT NULL THEN '/app/catalog/products/'||c.account_item_id||'/image' END) image_url,k.*,p.markup_rate,p.source_reference policy_source,p.approved_at
    FROM sku_hunter_candidates c JOIN sku_hunter_batches b ON b.tenant_id=c.tenant_id AND b.marketplace_connection_id=c.marketplace_connection_id AND b.id=c.batch_id AND b.superseded_by IS NULL LEFT JOIN sku_hunter_candidate_costs k
     ON k.tenant_id=c.tenant_id AND k.marketplace_connection_id=c.marketplace_connection_id AND k.candidate_id=c.id
+   LEFT JOIN account_catalog_product_images uploaded ON uploaded.tenant_id=c.tenant_id AND uploaded.account_catalog_item_id=c.account_item_id
    LEFT JOIN sku_hunter_estimate_policies p ON p.tenant_id=c.tenant_id AND p.marketplace_connection_id=c.marketplace_connection_id AND p.batch_id=c.batch_id
    WHERE c.tenant_id=? AND c.marketplace_connection_id=? ORDER BY c.batch_id,c.sort_order,c.id LIMIT 2001
    """,tenant,store);

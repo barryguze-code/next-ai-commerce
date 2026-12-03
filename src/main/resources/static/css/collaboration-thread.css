@@ -116,6 +116,7 @@ html[data-theme=dark] .sidebar-huddle-menu,html[data-theme=dark] .sidebar-huddle
 #contextual-thread-dialog .thread-subject-editor{display:flex;align-items:center;flex-wrap:nowrap;gap:6px}
 #contextual-thread-dialog .thread-subject-editor input{flex:1 1 180px;min-width:0;width:auto;padding:8px 10px;border:1px solid var(--line,#dce4ee);border-radius:8px;background:var(--surface,#fff);color:var(--ink,#17283e);font:inherit;font-weight:700}
 #contextual-thread-dialog .thread-subject-editor button{flex:none;white-space:nowrap}
+html[data-theme="dark"] #contextual-thread-dialog .thread-subject-editor input{background:#101925;color:#e9eef5;border-color:#344458;caret-color:currentColor}
 #contextual-thread-dialog [data-thread-title-error]{color:var(--danger,#c93345);white-space:normal}
 #contextual-thread-dialog [data-thread-draft-date]{display:flex;align-items:center;gap:6px;font-size:.75rem}
 #contextual-thread-dialog[data-general=true] .conversation-empty{display:none}

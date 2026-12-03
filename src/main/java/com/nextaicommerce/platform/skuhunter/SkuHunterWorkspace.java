@@ -17,6 +17,8 @@ public class SkuHunterWorkspace {
    if(reason.toLowerCase(java.util.Locale.ROOT).contains("image/identity association missing"))return "Confirm the product identity and matching main photo.";
    return reason.replaceFirst("(?i)^HOLD:\\s*", "").replaceFirst("(?i);?\\s*do not upload[.]?$", "").trim();
   }
+  public String templateReviewNote(Row row){if(row.candidate()==null||row.creation()!=null)return null;String reason=Objects.toString(row.candidate().candidate().excluded(),"").toLowerCase(Locale.ROOT);if(reason.contains("main photo")||reason.contains("main image")||reason.contains("image/identity"))return "Main photo needs review";String excluded=templateExclusion(row);return excluded==null?null:"Not in template · "+excluded;}
+  public String photoReviewCatalogUrl(Row row){if(!"Main photo needs review".equals(templateReviewNote(row))||row.candidate().candidate().accountItem()==null)return null;String item=row.candidate().baseKey().replaceFirst("^retail-","");if(!item.matches("[0-9]{1,20}"))return null;return "/app/catalog?q="+java.net.URLEncoder.encode(item,java.nio.charset.StandardCharsets.UTF_8)+"#catalog-item-"+row.candidate().candidate().accountItem();}
   public boolean showKeheInventory(){return tab.equals("FBM")||tab.equals("CREATED");}
   public String keheQuantity(Row row){var stock=keheInventory.get(row.factsId());return stock==null?"—":stock.label();}
   public String keheDescription(Row row){var stock=keheInventory.get(row.factsId());return stock==null?"KEHE inventory · retail units · No unambiguous accepted source quantity":stock.description();}

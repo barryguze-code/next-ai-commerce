@@ -37,3 +37,5 @@
 
 /* Keep the parent-field label whole at any column width. */
 .sku-hunter-workspace .hunter-parent-label{flex:0 0 auto;white-space:nowrap}
+
+.sku-hunter-workspace .status-badge:not(.active){background:var(--white);color:var(--muted);border:1px solid var(--line);box-sizing:border-box}
