@@ -18,13 +18,16 @@ public class SupplierInventoryController {
     private final SupplierInventoryRepository repository;
     private final WorkspaceAccessRepository workspace;
     private final LocalIntegrationSafety safety;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private SupplierPublicationPolicy publicationPolicy;
+    private boolean configurationEnabled(){return safety.local() || publicationPolicy!=null && publicationPolicy.live();}
     public SupplierInventoryController(SupplierInventoryRepository repository,WorkspaceAccessRepository workspace,LocalIntegrationSafety safety){this.repository=repository;this.workspace=workspace;this.safety=safety;}
     SupplierInventoryRepository.Scope scope(HttpSession session,Authentication actor,boolean write){
         if(actor==null||!(session.getAttribute(AccountSelectionController.TENANT_ID) instanceof UUID account)||!(session.getAttribute(AccountSelectionController.STORE_ID) instanceof UUID store))throw new ResponseStatusException(HttpStatus.CONFLICT,"Choose an Amazon store first.");
         boolean admin=actor.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_PLATFORM_ADMIN"));
         boolean visible=workspace.listAccountOptions(actor.getName(),admin).stream().filter(a->a.id().equals(account)).flatMap(a->a.stores().stream()).anyMatch(s->s.id().equals(store)&&"AMAZON".equals(s.channel()));
         if(!visible||write&&!workspace.canOperateAccount(account,actor.getName()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Store operations are unavailable.");
-        if(write&&!safety.local())throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Supplier inventory is available for local simulated testing only.");
+        if(write&&!configurationEnabled())throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Virtual inventory configuration is not enabled in this environment.");
         return new SupplierInventoryRepository.Scope(account,store,workspace.findConnection(account,store).marketplaceId());
     }
     private void origin(SupplierInventoryRepository.Scope scope,Map<String,String> body){if(!scope.account().toString().equals(body.get("originAccount"))||!scope.store().toString().equals(body.get("originStore")))throw new ResponseStatusException(HttpStatus.CONFLICT,"The selected account or store changed. Reopen supplier inventory.");}
@@ -32,7 +35,7 @@ public class SupplierInventoryController {
         boolean admin=actor.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_PLATFORM_ADMIN"));
         var account=workspace.listAccountOptions(actor.getName(),admin).stream().filter(a->a.id().equals(s.account())).findFirst().orElseThrow();
         String store=account.stores().stream().filter(c->c.id().equals(s.store())).findFirst().orElseThrow().name();
-        view.put("scope",Map.of("account",s.account(),"store",s.store(),"market",s.market(),"accountName",account.name(),"storeName",store,"canEdit",safety.local()&&workspace.canOperateAccount(s.account(),actor.getName())));return view;
+        view.put("scope",Map.of("account",s.account(),"store",s.store(),"market",s.market(),"accountName",account.name(),"storeName",store,"canEdit",configurationEnabled()&&workspace.canOperateAccount(s.account(),actor.getName())));return view;
     }
     @GetMapping("/config") public Map<String,Object> config(@RequestParam(required=false) String shippingTemplate,HttpSession session,Authentication actor){var s=scope(session,actor,false);return decorate(repository.view(s,shippingTemplate),s,actor);}
     @PostMapping("/upload") public Map<String,Object> upload(@RequestParam String shippingTemplate,@RequestParam long threshold,@RequestParam int maskedQuantity,@RequestParam MultipartFile file,@RequestParam UUID originAccount,@RequestParam UUID originStore,HttpSession session,Authentication actor)throws java.io.IOException{var s=scope(session,actor,true);origin(s,Map.of("originAccount",originAccount.toString(),"originStore",originStore.toString()));if(file.getSize()>10*1024*1024)throw new IllegalArgumentException("Choose an XLSX file up to 10 MB.");return decorate(repository.upload(s,shippingTemplate,threshold,maskedQuantity,file.getBytes(),file.getOriginalFilename(),actor.getName()),s,actor);}

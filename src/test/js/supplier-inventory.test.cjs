@@ -3,13 +3,13 @@ const {JSDOM}=require('jsdom');
 const fragment=fs.readFileSync('src/main/resources/templates/fragments/supplier-inventory.html','utf8');
 const script=fs.readFileSync('src/main/resources/static/js/supplier-inventory.js','utf8');
 const settle=()=>new Promise(r=>setImmediate(r));
-function setup(){
+function setup(realControls=false){
  const dom=new JSDOM(fragment,{url:'http://localhost/app/marketplace-skus',runScripts:'outside-only'}),w=dom.window,d=w.document;
  const dialog=d.querySelector('#supplier-inventory-dialog');Object.assign(dialog.dataset,{originAccount:'account',originStore:'store',canEdit:'true'});
  const csrf=d.querySelector('[data-supplier-csrf]');csrf.value='token';csrf.dataset.header='X-CSRF';
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false};
- let enhanced=0;w.NextAiDialogs={enhance(){enhanced++}};
- const requests=[];w.fetch=(url,options)=>new Promise((resolve,reject)=>requests.push({url,options,reject,resolve:data=>resolve({ok:true,status:200,json:async()=>data}),fail:message=>resolve({ok:false,status:400,json:async()=>({error:message})})}));w.eval(script);
+ let enhanced=0;w.NextAiDialogs={enhance(){enhanced++;if(realControls)w.NextAiPlatformControls?.enhance(dialog)}};
+ const requests=[];w.fetch=(url,options)=>new Promise((resolve,reject)=>requests.push({url,options,reject,resolve:data=>resolve({ok:true,status:200,json:async()=>data}),fail:message=>resolve({ok:false,status:400,json:async()=>({error:message})})}));if(realControls)w.eval(fs.readFileSync('src/main/resources/static/js/platform-controls.js','utf8'));w.eval(script);
  const trigger=d.createElement('button');d.body.append(trigger);
  const data={scope:{account:'account',store:'store',canEdit:true},mode:'DRY_RUN',shippingTemplate:'Vendor',shippingTemplates:[{name:'Vendor',skuCount:1}],eligibleMembers:[{sku:'exact-SKU',state:'VERIFIED'}],config:{id:'config',paused:false,threshold:50,fixedQuantity:3},members:[{sku:'exact-SKU',state:'ACTIVE'}]};
  return {w,d,dialog,requests,trigger,data,enhanced:()=>enhanced,find:s=>d.querySelector(s)};
@@ -55,3 +55,5 @@ test('threshold help is inclusive and matching table is absent',()=>{const x=set
 test('upload transport failure reports uncertain outcome and preserves inputs',async()=>{const x=setup();await open(x);upload(x);x.requests[1].reject(new TypeError('Failed to fetch'));await settle();assert.equal(x.find('[data-supplier-feedback]').textContent,'Upload could not be completed. Check its status before retrying.');assert.equal(x.d.querySelector('[name=threshold]').value,'50');assert.equal(x.d.querySelector('[name=fixedQuantity]').value,'3');assert.equal(x.d.querySelector('#supplier-upload-form').elements.file.files.length,1);assert.equal(x.find('[data-supplier-upload]').disabled,false);assert.equal(x.requests.length,2);x.w.close();});
 
 test('initial config transport failure stays unconfigured with fields hidden',async()=>{const x=setup();const pending=x.w.NextAiSupplierInventory.open(x.trigger);x.requests[0].reject(new TypeError('Failed to fetch'));await pending;assert.equal(x.find('[data-supplier-feedback]').textContent,'Could not connect. Try again when the application is available.');assert.equal(x.find('[data-supplier-fields]').hidden,true);assert.equal(x.find('[data-supplier-upload]').disabled,true);assert.equal(x.requests.length,1);x.w.close();});
+
+test('real enhanced shipping-template popup follows asynchronous scoped native options',async()=>{const x=setup(true);try{await open(x,{...x.data,shippingTemplate:null,config:null,shippingTemplates:[{name:'First saved',skuCount:0},{name:'Second saved',skuCount:2}]});await settle();const select=x.find('[name=shippingTemplate]');assert.equal(select.options.length,3);assert.equal(select.value,'');const trigger=x.dialog.querySelector('.standard-choice-trigger');assert.ok(trigger);trigger.click();const popup=x.d.getElementById(trigger.getAttribute('aria-controls'));assert.equal(popup.querySelectorAll('[role=option]').length,3);assert.match(popup.textContent,/Second saved/);[...popup.querySelectorAll('button')].find(b=>b.textContent.includes('Second saved')).click();assert.equal(select.value,'Second saved');assert.match(x.requests[1].url,/shippingTemplate=Second\+saved/);assert.equal(x.requests[1].options.method,undefined);}finally{x.w.close();}});
