@@ -90,3 +90,11 @@ html[data-theme=dark] body.app-page .shared-table-composition{--table-general-in
 html body.app-page .shared-table-composition :is(.shelf-status.healthy,.rw-status-badge.complete,.rw-status-badge.success){color:var(--table-general-ink);background:var(--table-general-fill)}
 html body.app-page .shared-table-composition :is(.shelf-status.expired,.shelf-status.cannot_sell,.rw-status-badge.danger){color:var(--table-problem-ink);background:var(--table-problem-fill)}
 html body.app-page .shared-table-composition :is(.shelf-status.act_soon,.rw-status-badge.partial,.rw-status-badge.warning){color:var(--table-info-ink);background:var(--table-info-fill)}
+
+/* Orders uses the existing scrolling tabs within a separate command column. */
+html body.app-page .order-card.shared-table-composition>.table-header-strip{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
+html body.app-page .order-card.shared-table-composition>.table-header-strip>.table-sync-actions{grid-column:2}
+html body.app-page .order-card.shared-table-composition .table-header-tabs,
+html body.app-page .order-card.shared-table-composition .table-header-tabs :is(.order-tab-panel,.table-tab-overflow){min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+html body.app-page .order-card.shared-table-composition .table-header-tabs .order-tab-panel{overflow:visible}
+html body.app-page .order-card.shared-table-composition>.table-header-strip>:is(.table-data-status,.table-applied-filter-summary){grid-column:1 / -1}

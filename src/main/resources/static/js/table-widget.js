@@ -365,7 +365,7 @@ function init(root){
 function initPageJump(form){if(form.dataset.pageJumpReady)return;form.dataset.pageJumpReady='true';const input=form.querySelector('[name="goToPage"]');if(!input)return;let starting=input.value;const clean=()=>{input.value=input.value.replace(/\D/g,'')};input.addEventListener('input',clean);form.addEventListener('submit',event=>{clean();const max=Math.max(1,Number(input.dataset.pageMax)||1),value=Number(input.value);if(!Number.isFinite(value)||value<1){event.preventDefault();input.value='1';input.focus();return}input.value=String(Math.min(max,Math.floor(value)))});input.addEventListener('blur',()=>{clean();if(input.value&&input.value!==starting)form.requestSubmit()});input.addEventListener('focus',()=>input.select())}
 // Shared overflow affordance; tab links and domain handlers remain authoritative.
 function prepareTabOverflow(){
- document.querySelectorAll('.sku-filter-bar,.inventory-filter-bar,[data-table-tabs]').forEach(tabs=>{
+ document.querySelectorAll('.sku-filter-bar,.inventory-filter-bar,.order-filters,[data-table-tabs]').forEach(tabs=>{
   if(tabs.dataset.tabOverflowReady)return;tabs.dataset.tabOverflowReady='true';
   const frame=document.createElement('div');frame.className='table-tab-overflow';tabs.before(frame);
   const previous=document.createElement('button'),next=document.createElement('button');
