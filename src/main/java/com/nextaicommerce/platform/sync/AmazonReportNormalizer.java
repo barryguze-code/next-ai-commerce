@@ -132,6 +132,7 @@ public class AmazonReportNormalizer {
             if(!matches.isEmpty())itemId=matches.getFirst();
         }
         if(blank(itemId))itemId=stableItemId(orderId,item.path("SellerSKU").asText(),item.path("ASIN").asText());
+        Integer shipped=integer(item.path("QuantityShipped").asText(null));
         jdbc.update("""
             INSERT INTO amazon_order_items(tenant_id,marketplace_connection_id,amazon_order_id,amazon_order_item_id,
                 seller_sku,asin,title,quantity_ordered,quantity_shipped,item_price,item_tax,shipping_price,shipping_tax,
@@ -139,16 +140,16 @@ public class AmazonReportNormalizer {
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(tenant_id,marketplace_connection_id,amazon_order_item_id) DO UPDATE SET
                 seller_sku=EXCLUDED.seller_sku,asin=EXCLUDED.asin,title=EXCLUDED.title,
-                quantity_ordered=EXCLUDED.quantity_ordered,quantity_shipped=EXCLUDED.quantity_shipped,
+                quantity_ordered=EXCLUDED.quantity_ordered,quantity_shipped=coalesce(?,amazon_order_items.quantity_shipped),
                 item_price=coalesce(EXCLUDED.item_price,amazon_order_items.item_price),item_tax=coalesce(EXCLUDED.item_tax,amazon_order_items.item_tax),shipping_price=coalesce(EXCLUDED.shipping_price,amazon_order_items.shipping_price),
                 shipping_tax=coalesce(EXCLUDED.shipping_tax,amazon_order_items.shipping_tax),promotion_discount=coalesce(EXCLUDED.promotion_discount,amazon_order_items.promotion_discount),
                 shipping_discount=coalesce(EXCLUDED.shipping_discount,amazon_order_items.shipping_discount),
                 currency=coalesce(EXCLUDED.currency,amazon_order_items.currency),updated_at=now()
             """,job.tenantId(),job.connectionId(),orderId,itemId,item.path("SellerSKU").asText(null),
             item.path("ASIN").asText(null),item.path("Title").asText(null),item.path("QuantityOrdered").asInt(0),
-            item.path("QuantityShipped").asInt(0),money(item,"ItemPrice"),money(item,"ItemTax"),
+            zero(shipped),money(item,"ItemPrice"),money(item,"ItemTax"),
             money(item,"ShippingPrice"),money(item,"ShippingTax"),money(item,"PromotionDiscount"),money(item,"ShippingDiscount"),
-            moneyCurrency(item,"ItemPrice","ShippingPrice"));
+            moneyCurrency(item,"ItemPrice","ShippingPrice"),shipped);
         if(!blank(apiItemId))jdbc.update("""
             UPDATE amazon_order_items SET raw_payload=jsonb_set(raw_payload,'{apiOrderItemId}',to_jsonb(?::text))
             WHERE tenant_id=? AND marketplace_connection_id=? AND amazon_order_item_id=?
@@ -274,6 +275,7 @@ public class AmazonReportNormalizer {
                 if(existing.size()>1){updateOperationalState(job,orderId);count++;continue;}
                 itemId=existing.isEmpty()?stableItemId(orderId,sku,asin):existing.getFirst();
             }
+            Integer shipped=integer(value(report,row,"quantity-shipped"));
             jdbc.update("""
                 INSERT INTO amazon_order_items(tenant_id,marketplace_connection_id,amazon_order_id,amazon_order_item_id,
                     seller_sku,asin,title,quantity_ordered,quantity_shipped,item_price,item_tax,shipping_price,shipping_tax,
@@ -281,18 +283,18 @@ public class AmazonReportNormalizer {
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(tenant_id,marketplace_connection_id,amazon_order_item_id) DO UPDATE SET
                     seller_sku=EXCLUDED.seller_sku,asin=EXCLUDED.asin,title=EXCLUDED.title,
-                    quantity_ordered=EXCLUDED.quantity_ordered,quantity_shipped=EXCLUDED.quantity_shipped,
+                    quantity_ordered=EXCLUDED.quantity_ordered,quantity_shipped=coalesce(?,amazon_order_items.quantity_shipped),
                     item_price=coalesce(EXCLUDED.item_price,amazon_order_items.item_price),item_tax=coalesce(EXCLUDED.item_tax,amazon_order_items.item_tax),shipping_price=coalesce(EXCLUDED.shipping_price,amazon_order_items.shipping_price),
                     shipping_tax=coalesce(EXCLUDED.shipping_tax,amazon_order_items.shipping_tax),promotion_discount=coalesce(EXCLUDED.promotion_discount,amazon_order_items.promotion_discount),
                     shipping_discount=coalesce(EXCLUDED.shipping_discount,amazon_order_items.shipping_discount),
                     currency=coalesce(EXCLUDED.currency,amazon_order_items.currency),updated_at=now()
                 """,job.tenantId(),job.connectionId(),orderId,itemId,sku,asin,value(report,row,"product-name","title"),
                 zero(integer(value(report,row,"quantity","quantity-purchased"))),
-                zero(integer(value(report,row,"quantity-shipped"))),decimal(value(report,row,"item-price")),
+                zero(shipped),decimal(value(report,row,"item-price")),
                 decimal(value(report,row,"item-tax")),decimal(value(report,row,"shipping-price")),
                 decimal(value(report,row,"shipping-tax")),decimal(value(report,row,"item-promotion-discount")),
                 decimal(value(report,row,"ship-promotion-discount","shipping-promotion-discount")),
-                currency(value(report,row,"currency")));
+                currency(value(report,row,"currency")),shipped);
             jdbc.update("""
                 UPDATE amazon_orders orders SET order_total=totals.total,
                     currency=coalesce(totals.currency,orders.currency),updated_at=now()
