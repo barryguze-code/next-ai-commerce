@@ -29,8 +29,8 @@
   let tabs=strip.querySelector(':scope>.table-header-tabs');if(!tabs){tabs=document.createElement('div');tabs.className='table-header-tabs';strip.prepend(tabs);}
   if(tools){
    for(const utility of own(card,'[data-table-utility],.inventory-warehouse-filter'))if(!utility.contains(tools)&&utility!==tools)moveControl(utility,tools);
-   const filter=tools.querySelector(':scope>.table-filter-icon-control')||tools.querySelector(':scope>.table-filter-control'),columns=tools.querySelector(':scope>.table-column-control'),csv=tools.querySelector(':scope>.table-export');
-   const ordered=[...tools.children].filter(n=>n!==filter&&n!==columns&&n!==csv).concat([filter,columns,csv].filter(Boolean));
+   const filters=[...tools.children].filter(node=>node.matches('.table-filter-icon-control,.table-filter-control')),columns=tools.querySelector(':scope>.table-column-control'),csv=tools.querySelector(':scope>.table-export');
+   const ordered=[...tools.children].filter(n=>!filters.includes(n)&&n!==columns&&n!==csv).concat(filters,[columns,csv].filter(Boolean));
    if(ordered.some((node,index)=>tools.children[index]!==node))for(const node of ordered)tools.append(node);
   }
   for(const bar of own(card,'.inventory-filter-bar,.sku-filter-bar,.order-filters,[data-table-tabs]')){
