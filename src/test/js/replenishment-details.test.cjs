@@ -6,7 +6,7 @@ test('SKU details expand inline, track parent visibility and remain attached aft
  let click,observe,load;
  const parent={dataset:{item:'item'},parentElement:{},cells:Array(7),hidden:false,style:{},classList:{contains(){return this.filtered||false;}},querySelector(){return button;},closest(){return {tHead:{rows:[{cells:Array(7)}]}}},after(child){this.nextElementSibling=child;}};
  const document={querySelector(){return null;},querySelectorAll(s){return s==='[data-replenishment-row]'?[parent]:s==='[data-skus-open]'?[button]:[];},getElementById(){return section;},addEventListener(event,fn){if(event==='click')click=fn;},createElement(tag){return {style:{getPropertyValue(key){return this[key]||'';},setProperty(key,value){this[key]=value;}},cells:[],after(node){this.nextElementSibling=node;},append(node){if(tag==='tr')this.cells.push(node);this.content=node;}};}};
- vm.runInNewContext(fs.readFileSync('src/main/resources/static/js/replenishment-draft.js','utf8'),{document,window:{addEventListener(event,fn){if(event==='load')load=fn;}},location:{hash:''},MutationObserver:class{constructor(fn){observe=fn;}observe(){}}});
+ vm.runInNewContext((fs.readFileSync('src/main/resources/static/js/case-unit-fields.js','utf8')+'\n'+fs.readFileSync('src/main/resources/static/js/replenishment-draft.js','utf8')),{document,window:{addEventListener(event,fn){if(event==='load')load=fn;}},location:{hash:''},MutationObserver:class{constructor(fn){observe=fn;}observe(){}}});
  const event={target:{closest(s){return s==='[data-skus-open]'?button:null;}}};
  load();const control=parent.nextElementSibling,child=control.nextElementSibling;
  assert.equal(control.cells[0].content,button);assert.equal(control.hidden,false);

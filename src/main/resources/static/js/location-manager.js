@@ -7,7 +7,7 @@ async function createManagedLocation(event,form){
   try{
     const response=await fetch(form.action,{method:'POST',body:new FormData(form)});
     const result=await response.json();
-    if(!response.ok)throw new Error(result.error||'The location could not be added.');
+    if(!response.ok)throw new Error(result.error==='That location code already exists in this account.'?'This location code is already used in this account. Choose another location code.':result.error||'The location could not be added.');
     const label=result.code+' · '+result.name;
     document.querySelectorAll('select[name="destinationLocationId"],select[name="locationId"]').forEach(select=>{
       if(!Array.from(select.options).some(option=>option.value===result.id)){const option=new Option(label,result.id);option.dataset.warehouse=result.warehouseId||'';select.add(option);}

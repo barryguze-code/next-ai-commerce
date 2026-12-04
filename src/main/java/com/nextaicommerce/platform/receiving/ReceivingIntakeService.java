@@ -28,6 +28,9 @@ public class ReceivingIntakeService {
     }
 
     @Transactional
+    public UUID startInWarehouse(UUID tenantId,String actorEmail,UUID vendorId,String documentType,String currency,String reference,BigDecimal freight,BigDecimal duty,BigDecimal other,List<IntakeDocument> documents,UUID warehouseId){UUID destination=receiving.receivingWarehouse(tenantId,warehouseId);UUID id=start(tenantId,actorEmail,vendorId,documentType,currency,reference,freight,duty,other,documents);receiving.bindNewSessionWarehouse(tenantId,id,destination);return id;}
+
+    @Transactional
     public int addDocuments(UUID tenantId, UUID sessionId, String actorEmail, UUID vendorId,
             String documentType, String currency, List<IntakeDocument> documents) {
         for (IntakeDocument document : documents) {

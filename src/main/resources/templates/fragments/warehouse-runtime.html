@@ -1,0 +1,4 @@
+<!doctype html><html xmlns:th="http://www.thymeleaf.org"><body>
+<th:block th:fragment="head"><link rel="stylesheet" href="/css/locations.css" th:href="@{/css/locations.css(v=${buildVersion})}"></th:block>
+<th:block th:fragment="body" th:if="${canEditCatalog == true}"><th:block th:replace="~{fragments/warehouse-manager :: manager(${null})}"></th:block><script defer src="/js/warehouse-manager.js" th:src="@{/js/warehouse-manager.js(v=${buildVersion})}"></script></th:block>
+</body></html>

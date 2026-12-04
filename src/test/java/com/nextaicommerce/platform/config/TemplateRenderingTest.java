@@ -619,7 +619,7 @@ class TemplateRenderingTest {
         sku.put("title","SKU product title");sku.put("seller_url","https://sellercentral.amazon.com/myinventory/inventory?searchTerm=SHARED-6PACK");
         var row=new java.util.HashMap<String,Object>();
         row.putAll(Map.of("id",id,"name","Shared item","code","ITEM-1","vendor","KEHE","dc","41","pack",12,"available",24,"demand",60,"lead",2));
-        row.put("pack",new BigDecimal("12.0000"));row.put("upc",null);row.put("vendor_id",null);row.put("cost",null);
+        row.put("warehouseStock",null);row.put("pack",new BigDecimal("12.0000"));row.put("upc",null);row.put("vendor_id",null);row.put("cost",null);
         row.putAll(Map.of("physical",30,"reserved",6,"skus",List.of(sku)));
         row.putAll(Map.of("demand_cases",5,"demand_remainder",0));
         row.putAll(Map.of("available_cases",2,"available_remainder",0));
@@ -690,5 +690,17 @@ class TemplateRenderingTest {
             new MockHttpServletRequest(servletContext), new MockHttpServletResponse()));
         context.setVariable("_csrf", new org.springframework.security.web.csrf.DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", "test-token"));
         return context;
+    }
+
+    @Test void otherProductsRendersTheRealCatalogueRowWithoutInventingARecommendation() {
+        var c=webContext();var id=UUID.randomUUID();var row=new java.util.HashMap<String,Object>();
+        row.putAll(Map.of("id",id,"name","Catalogue product","code","CAT-1","vendor","Vendor","vendor_code","V","dc","","pack",6,"available",12,"demand",0,"planning_available",false));
+        row.putAll(Map.of("vendor_id",UUID.randomUUID(),"unit_cost",BigDecimal.TEN,"physical",12,"reserved",0,"skus",List.of(),"demand_cases",0,"demand_remainder",0,"available_cases",2,"available_remainder",0,"weeks","0 | 0 | 0 | 0"));
+        row.putAll(Map.of("cases",0,"suggested_each",0,"status","unknown","in_stock","—","coverage","Not prepared","expired",0,"soon",0,"receipt_samples",0));row.put("upc",null);row.put("receipt_days",null);row.put("warehouseStock",null);
+        c.setVariables(Map.of("items",List.of(row),"q","Tea","page",0,"more",false,"canEditCatalog",true,"selectedAccountName","QA","status","other","forecastCount",1,"allCount",2,"otherCount",3));
+        c.setVariable("configuration",Map.of("low",7,"target",14,"overstock",35,"vendors",Map.of()));c.setVariable("vendors",List.of());c.setVariable("pending",false);c.setVariable("counts",Map.of("low",1,"oos",0,"healthy",0,"overstock",0));c.setVariable("productRefundHistory",Map.of());c.setVariable("skuRefundHistory",Map.of());
+        String html=templateEngine().process("replenishment-draft",c);
+        assertThat(html).contains("Other products","sku-info-tab","Catalogue product","No recommendation","data-po-cases","status=other","prepared 28-day sales window");
+        assertThat(html).doesNotContain("class=\"rp-stock-label\"","null day lead time","Never sold");
     }
 }

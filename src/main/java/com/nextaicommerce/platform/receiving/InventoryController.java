@@ -32,6 +32,7 @@ import org.springframework.http.ResponseEntity;
 
 @Controller
 public class InventoryController {
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private PhysicalWarehouseStock physicalWarehouseStocks;
     private static final Logger log=LoggerFactory.getLogger(InventoryController.class);
     private final InventoryRepository inventory;
     private final ObjectProvider<PhysicalCountImportService> physicalCounts;
@@ -106,14 +107,8 @@ public class InventoryController {
             @RequestParam BigDecimal quantity,@RequestParam(required=false) UUID locationId,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate expirationDate,
             @RequestParam String notes){
-        try{
-            if(notes==null||notes.isBlank())throw new IllegalArgumentException("Explain why this item is being received without an invoice.");
-            UUID tenantId=tenant(session);
-            inventory.receiveAndReconcile(tenantId,auth.getName(),itemId,quantity,expirationDate,locationId,notes,orders.getIfAvailable());
-            return ResponseEntity.ok(new InlineAdjustmentResponse("Item received at zero cost. Open-order reservations refreshed."));
-        }catch(IllegalArgumentException e){return ResponseEntity.badRequest().body(new InlineAdjustmentResponse(e.getMessage()));}
-        catch(Exception e){log.error("Manual receipt failed itemId={}",itemId,e);return ResponseEntity.internalServerError()
-            .body(new InlineAdjustmentResponse("The receipt could not be completed. Check the inventory ledger before retrying."));}
+        tenant(session);
+        return ResponseEntity.status(410).body(new InlineAdjustmentResponse("Create a packing list first, then save its receipt in Receiving. No stock was changed."));
     }
     @GetMapping("/app/inventory") String inventory(Authentication auth,HttpSession session,Model model){
         Object value=session.getAttribute("selectedTenantId");if(!(value instanceof UUID tenantId))return "redirect:/app/select-account";
@@ -123,6 +118,7 @@ public class InventoryController {
             ()->List.copyOf(inventory.inventory(tenantId)));
         var policy=inventory.shelfLifePolicy(tenantId);LocalDate today=LocalDate.now();
         model.addAttribute("inventory",rows);model.addAttribute("today",today);model.addAttribute("policy",policy);
+        model.addAttribute("warehouseStocksByItem",physicalWarehouseStocks==null?Map.of():physicalWarehouseStocks.load(tenantId,rows));
         var visibleStores=new java.util.ArrayList<UUID>();
         if(model.getAttribute("accountOptions") instanceof List<?> options)for(Object option:options){
             if(option instanceof com.nextaicommerce.platform.web.WorkspaceAccessRepository.AccountOption account && tenantId.equals(account.id()))account.stores().forEach(store->visibleStores.add(store.id()));
@@ -297,13 +293,8 @@ public class InventoryController {
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate expirationDate,
             @RequestParam(required=false) UUID locationId,
             @RequestParam(required=false) String notes,RedirectAttributes redirect){
-        try{
-            inventory.receiveUninvoicedItem(tenant(session),auth.getName(),itemId,quantity,expirationDate,locationId,notes);
-            redirect.addFlashAttribute("inventorySuccess","Unexpected item received at zero cost. It is available in inventory now.");
-            log.info("Uninvoiced inventory receipt saved tenantId={} itemId={} quantity={}",tenant(session),itemId,quantity);
-        }catch(IllegalArgumentException e){redirect.addFlashAttribute("inventoryError",e.getMessage());}
-        catch(Exception e){log.error("Uninvoiced inventory receipt failed itemId={}",itemId,e);
-            redirect.addFlashAttribute("inventoryError","The unexpected item could not be received. Nothing was changed; please try again.");}
+        tenant(session);
+        redirect.addFlashAttribute("inventoryError","Create a packing list first, then save its receipt in Receiving. No stock was changed.");
         return "redirect:/app/inventory";
     }
     @PostMapping("/app/inventory/physical-counts") String physicalCount(Authentication auth,HttpSession session,

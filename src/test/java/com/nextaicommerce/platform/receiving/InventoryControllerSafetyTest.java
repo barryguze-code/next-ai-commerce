@@ -56,9 +56,9 @@ class InventoryControllerSafetyTest {
     }
 
     @Test
-    void manualReceiptRequiresExplanationBeforeWriting(){
+    void directManualReceiptIsRetiredWithoutWriting(){
         var response=controller.inlineReceipt(authentication,session,UUID.randomUUID(),BigDecimal.ONE,UUID.randomUUID(),LocalDate.now()," ");
-        assertThat(response.getStatusCode().value()).isEqualTo(400);
+        assertThat(response.getStatusCode().value()).isEqualTo(410);
         verify(inventory,never()).receiveUninvoicedItem(any(),anyString(),any(),any(),any(),any(),any());
     }
 

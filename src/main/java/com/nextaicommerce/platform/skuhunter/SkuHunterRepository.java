@@ -39,7 +39,7 @@ public class SkuHunterRepository {
     false,children.getOrDefault(r.getObject(1,UUID.class),List.of()),r.getBoolean("has_logo")),tenant,store);
  }
  @Transactional(readOnly=true)
- public Artifact artifact(UUID tenant,UUID store,UUID id,String market){scope(tenant);return loadArtifact(tenant,store,id,market);}
+ public Artifact artifact(UUID tenant,UUID store,UUID id,String market){scope(tenant);var current=jdbc.queryForList("SELECT id FROM sku_hunter_template_files WHERE tenant_id=? AND marketplace_connection_id=? AND batch_id=? AND superseded_by IS NULL AND retired_at IS NULL",UUID.class,tenant,store,id);if(current.size()!=1)throw new IllegalArgumentException("Choose the current workbook in Validation details and complete required information before download.");return new SkuHunterFiles(jdbc,conversations,eligibility).artifact(tenant,store,current.getFirst());}
  private Artifact loadArtifact(UUID tenant,UUID store,UUID id,String market){
   var files=jdbc.query("""
    SELECT artifact_filename,artifact_mime,artifact_sha256,artifact_bytes FROM sku_hunter_batches

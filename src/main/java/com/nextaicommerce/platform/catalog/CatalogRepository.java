@@ -191,7 +191,25 @@ public class CatalogRepository {
         if(clean.isBlank()||clean.length()>160)throw new IllegalArgumentException("Enter a warehouse name of up to 160 characters.");
         if(jdbc.queryForObject("SELECT count(*) FROM warehouses WHERE tenant_id=? AND lower(name)=lower(?)",Long.class,tenantId,clean)>0)
             throw new IllegalArgumentException("That warehouse already exists in this account.");
-        return jdbc.queryForObject("INSERT INTO warehouses(tenant_id,name) VALUES (?,?) RETURNING id",UUID.class,tenantId,clean);
+        UUID warehouse=jdbc.queryForObject("INSERT INTO warehouses(tenant_id,name) VALUES (?,?) RETURNING id",UUID.class,tenantId,clean);
+        createMainStorage(tenantId,warehouse,clean);
+        return warehouse;
+    }
+    /** New warehouse and its usable storage position commit together; never repoint existing MAIN. */
+    private void createMainStorage(UUID tenant,UUID warehouse,String name){
+        String stem=name.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]+","-").replaceAll("^-|-$","");
+        if(stem.isEmpty())stem="WAREHOUSE";
+        if(stem.length()>63)stem=stem.substring(0,63);
+        for(int attempt=0;attempt<=100;attempt++){
+            String code=attempt==0?"MAIN":stem+"-MAIN"+(attempt==1?"":"-"+attempt);
+            int inserted=jdbc.update("""
+                INSERT INTO warehouse_locations(tenant_id,warehouse_id,code,name,status)
+                VALUES (?,?,?,'Main storage','ACTIVE')
+                ON CONFLICT (tenant_id,upper(code)) DO NOTHING
+                """,tenant,warehouse,code);
+            if(inserted==1)return;
+        }
+        throw new IllegalArgumentException("A unique main storage code could not be created. Choose another warehouse name.");
     }
     public record WarehouseRemoval(String outcome,List<UUID> locationIds) {}
     /** Inspect every declared FK, including future location dependencies; never net history to zero. */
@@ -1278,16 +1296,16 @@ public class CatalogRepository {
             UPDATE vendor_catalog_offers SET units_of_sale=?,suggested_retail=?,
                 minimum_order_quantity=coalesce(?,minimum_order_quantity),
                 effective_from=coalesce(?,effective_from),
-                packaging_version_id=(SELECT version.id FROM global_product_packaging_versions version
+                packaging_version_id=coalesce(%s,(SELECT version.id FROM global_product_packaging_versions version
                   JOIN vendors vendor ON vendor.id=vendor_catalog_offers.vendor_id AND vendor.tenant_id=vendor_catalog_offers.tenant_id
                   JOIN account_catalog_items item ON item.id=vendor_catalog_offers.account_catalog_item_id AND item.tenant_id=vendor_catalog_offers.tenant_id
                   WHERE version.normalized_vendor_item_code=regexp_replace(upper(regexp_replace(vendor_catalog_offers.vendor_item_code,'[^A-Za-z0-9]','','g')),'^0+(?!$)','')
                     AND version.vendor_key=upper(regexp_replace(coalesce(vendor.vendor_code,vendor.name),'[^A-Za-z0-9]','','g'))
                     AND version.catalog_scope=catalog_vendor_scope(vendor.tenant_id,vendor.distribution_center)
                     AND version.global_product_id=item.global_product_id
-                    AND version.status='ACTIVE' ORDER BY version.updated_at DESC LIMIT 1),updated_at=now()
+                    AND version.status='ACTIVE' ORDER BY version.updated_at DESC LIMIT 1)),updated_at=now()
             WHERE tenant_id=? AND vendor_id=? AND account_catalog_item_id=? AND effective_to IS NULL
-            """,unitsOfSale,suggestedRetail,minimumQuantity,effectiveFrom,tenantId,vendorId,itemId);
+            """.formatted(VendorPackagingOverrides.preservedSql("vendor_catalog_offers")),unitsOfSale,suggestedRetail,minimumQuantity,effectiveFrom,tenantId,vendorId,itemId);
     }
 
     @Transactional
@@ -1305,6 +1323,7 @@ public class CatalogRepository {
         UUID preferredVendor=jdbc.queryForObject("SELECT preferred_vendor_id FROM account_catalog_items WHERE tenant_id=? AND id=?",
             UUID.class,tenantId,itemId);
         boolean makeDefault=preferredVendor==null||preferredVendor.equals(vendorId);
+        var savedPackaging=VendorPackagingOverrides.capture(jdbc,tenantId,vendorId,java.util.List.of(itemId)).get(itemId);
         UUID offerId = jdbc.query("""
             SELECT id FROM vendor_catalog_offers
             WHERE tenant_id=? AND vendor_id=? AND account_catalog_item_id=? AND effective_from=current_date
@@ -1324,10 +1343,10 @@ public class CatalogRepository {
             if(makeDefault) jdbc.update("UPDATE vendor_catalog_offers SET is_default=false WHERE tenant_id=? AND account_catalog_item_id=? AND id<>?",tenantId,itemId,offerId);
             jdbc.update("""
                 UPDATE vendor_catalog_offers SET vendor_item_code=?,list_cost=?,discount_rate=?,
-                    currency=?,is_default=?,updated_at=now()
+                    currency=?,is_default=?,packaging_version_id=CASE WHEN %s IS NOT NULL AND %s<>? THEN NULL ELSE packaging_version_id END,updated_at=now()
                 WHERE tenant_id=? AND id=?
-                """, blankToNull(vendorItemCode), listCost, orZero(discountRate),
-                currency.toUpperCase(Locale.ROOT),makeDefault,tenantId,offerId);
+                """.formatted(VendorPackagingOverrides.preservedSql("vendor_catalog_offers"),VendorPackagingOverrides.codeSql("vendor_catalog_offers")), blankToNull(vendorItemCode), listCost, orZero(discountRate),
+                currency.toUpperCase(Locale.ROOT),makeDefault,VendorPackagingOverrides.identityCode(vendorItemCode,itemId),tenantId,offerId);
         }
         BigDecimal netCost = listCost.multiply(BigDecimal.ONE.subtract(orZero(discountRate)
             .divide(BigDecimal.valueOf(100))));
@@ -1339,6 +1358,7 @@ public class CatalogRepository {
             currency.toUpperCase(Locale.ROOT), actorId);
         if(preferredVendor==null) jdbc.update("UPDATE account_catalog_items SET preferred_vendor_id=?,updated_at=now() WHERE tenant_id=? AND id=?",
             vendorId,tenantId,itemId);
+        VendorPackagingOverrides.carry(jdbc,tenantId,vendorId,offerId,savedPackaging);
         // Vendor item codes belong to this tenant/vendor offer. They never establish global product identity.
     }
 

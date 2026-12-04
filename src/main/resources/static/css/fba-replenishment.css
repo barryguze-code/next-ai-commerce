@@ -73,3 +73,7 @@ html body.app-page.fba-replenishment-page table.table-widget td[data-column=prod
 .fba-replenishment-page .rp-plan-identity .fba-current-plan{appearance:none;-webkit-appearance:none;border:0;background:transparent;box-shadow:none;color:inherit;font:inherit;padding:0;margin:0;cursor:pointer}
 .fba-replenishment-page .fba-level-labels>span:first-child{transform:translateX(-100%)}
 .fba-replenishment-page .fba-level-labels>span:nth-child(2){transform:none}
+
+.fba-replenishment-page .workspace-header .fba-page-title{display:flex;align-items:center;gap:16px;min-width:0;flex-wrap:nowrap}
+.fba-replenishment-page .workspace-header .fba-sync-utility{display:flex;align-items:center;flex-wrap:nowrap;gap:12px;margin:0;min-width:0}
+.fba-replenishment-page .fba-header-status{display:grid;gap:2px;min-width:0;line-height:1.25}

@@ -24,5 +24,6 @@
     <div class="dialog-actions"><button type="button" class="secondary-button" data-stock-close>Cancel</button><button type="submit" class="primary-button" data-stock-save disabled>Save adjustment</button></div>
   </form>
 </dialog>
+<th:block th:replace="~{fragments/manual-packing-list :: dialog}"></th:block><link rel="stylesheet" href="/css/catalogue-choice-list.css" th:href="@{/css/catalogue-choice-list.css(v=${buildVersion})}"><link rel="stylesheet" href="/css/manual-packing-list.css" th:href="@{/css/manual-packing-list.css(v=${buildVersion})}"><link rel="stylesheet" href="/css/case-unit-fields.css" th:href="@{/css/case-unit-fields.css(v=${buildVersion})}"><script src="/js/case-unit-fields.js" th:src="@{/js/case-unit-fields.js(v=${buildVersion})}"></script><script src="/js/manual-packing-list.js" th:src="@{/js/manual-packing-list.js(v=${buildVersion})}"></script>
 <script src="/js/stock-editor.js?v=20261002-2" th:src="@{/js/stock-editor.js(v=${buildVersion})}"></script>
 </th:block></body></html>

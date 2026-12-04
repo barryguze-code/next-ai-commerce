@@ -62,7 +62,7 @@
    const focused=document.activeElement?.dataset?.quantity,open=[...document.querySelectorAll('details[open]')].map(d=>d.closest('[data-sku]')?.dataset.sku).filter(Boolean),x=window.scrollX,y=window.scrollY;
    render();for(const sku of open){const row=$$('[data-sku]').find(r=>r.dataset.sku===sku);row?.querySelector('details')?.setAttribute('open','');}if(focused)$$('[data-quantity]').find(i=>i.dataset.quantity===focused)?.focus({preventScroll:true});window.scrollTo(x,y);
   }
-  status(`${data.refreshing?'Refreshing · ':''}Prepared ${new Date(data.snapshot.generatedAt).toLocaleString()}${data.error?' · '+data.error:''}`);
+  status(`${data.refreshing?'Refreshing · ':''}Prepared ${(window.NextAiTableComposition?.formatInstant(data.snapshot.generatedAt,document.body.dataset.forecastTimeZone)||'Time unavailable')}${data.error?' · '+data.error:''}`);
  }else{status(data.error||'Preparing recommendations…');if(data.error)$('[data-recommendations]').innerHTML='<tr><td colspan="9" class="fba-empty-note">'+esc(data.error)+'</td></tr>';}if(data.refreshing||!data.snapshot&&!data.error){clearTimeout(poll);poll=setTimeout(()=>forecast(!snapshot),3000);}}catch(e){status(e.message);}}
 
  function openEditor(title,html,save,label='Save'){ $('#fba-plan-editor-title').textContent=title;$('[data-editor-body]').innerHTML=html;$('[data-editor-error]').textContent='';$('[data-editor-save]').textContent=label;editorSave=save;editor.showModal();window.NextAiPlatformControls?.enhance(editor);}

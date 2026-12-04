@@ -39,12 +39,31 @@ class InventoryCaseDisplayTest {
         String fragment=template.substring(start,template.indexOf("</td>",start)+5);
         var engine=new org.thymeleaf.spring6.SpringTemplateEngine();
         engine.setTemplateResolver(new org.thymeleaf.templateresolver.StringTemplateResolver());
-        var context=new org.thymeleaf.context.Context();context.setVariable("row",row("25","12"));
+        var context=new org.thymeleaf.context.Context();context.setVariable("row",row("25","12"));context.setVariable("canEditCatalog",true);
         String html=engine.process(fragment,context);
-        assertThat(html).contains("2 cases + 1 each","data-sort-value=\"25\"","data-export-value=\"25 each\"",
-            "tabindex=\"0\"","data-tooltip=\"25 each","aria-label=\"25 each","Use oldest stock first");
-        assertThat(html).doesNotContain("<br");
+        assertThat(html).contains("25 each","(2 cases + 1 ea)","data-sort-value=\"25\"","data-export-value=\"25 each\"",
+            "data-inventory-case-edit","1 case = 12 units");
+        assertThat(html).doesNotContain("Use oldest stock first");
         context.setVariable("row",row("24.5000","12"));
-        assertThat(engine.process(fragment,context)).contains("2 cases + 0.5 each","data-export-value=\"24.5 each\"");
+        assertThat(engine.process(fragment,context)).contains("24.5 each","(2 cases + 0.5 ea)","data-export-value=\"24.5 each\"");
     }
+    @Test void exactEachesAndCaseDetailsShareTheSameUnroundedBasis(){
+        var r=row("25.5000","6");
+        assertThat(r.onHandEachDisplay()).isEqualTo("25.5 each");
+        assertThat(r.onHandCaseDetail()).isEqualTo("(4 cases + 1.5 ea)");
+        assertThat(r.availableEachDisplay()).isEqualTo("24.5 each");
+        assertThat(r.availableCaseDetail()).isEqualTo("(4 cases + 0.5 ea)");
+        assertThat(r.caseBasisDisplay()).isEqualTo("1 case = 6 units");
+        assertThat(row("0","6").onHandCaseDetail()).isEqualTo("(0 cases)");
+        assertThat(row("0","6").availableEachDisplay()).isEqualTo("0 each");
+        assertThat(row("6","6").onHandCaseDetail()).isEqualTo("(1 case)");
+        for(String pack:new String[]{null,"0","-1","1.5"}){
+            assertThat(row("7",pack).caseBasisDisplay()).isEqualTo("Set case size");
+            assertThat(row("7",pack).onHandCaseDetail()).isNull();
+            assertThat(row("7",pack).availableCaseDetail()).isNull();
+        }
+        assertThat(row("7","1").caseBasisDisplay()).isEqualTo("1 unit");
+        assertThat(row("7","1").onHandCaseDetail()).isNull();
+    }
+
 }

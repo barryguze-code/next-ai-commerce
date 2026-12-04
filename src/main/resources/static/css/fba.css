@@ -246,7 +246,7 @@ html body.fba-shipments-page .fba-shipment-table>tbody>tr[data-fba-parent].is-se
 
 /* Every origin uses the same approved location tile and operation trigger. */
 .fba-shipments-page .fba-origin-frame{background:#fff;border-radius:16px;padding:6px}
-.fba-shipments-page .fba-origin-frame .fba-parent-origin-art{width:28px;height:28px;object-fit:contain}
+.fba-shipments-page .fba-origin-frame .fba-parent-origin-art{width:14px;height:14px;object-fit:contain;opacity:.6}
 .fba-shipments-page .fba-origin-postal{font-size:14px;font-weight:700}
 .fba-shipments-page .fba-origin-city{font-size:11px;color:#64748b}
 .fba-shipment-table .fba-operation-menu{display:inline-block;text-align:left}
@@ -264,9 +264,9 @@ html body.fba-shipments-page .fba-shipment-table>tbody>tr[data-fba-parent].is-se
 html body .fba-shipment-table .fba-direct-actions .fba-row-icon{width:36px;min-width:36px;height:36px;margin:0;padding:4px}
 html body .fba-shipment-table .fba-direct-actions .fba-row-icon img{width:28px;height:28px;object-fit:contain}
 
-/* Verified state overlays the existing pin; city remains its own unaltered line. */
-.fba-origin-frame .fba-origin-pin{position:relative;display:block;width:28px;height:28px;flex:0 0 28px}
-.fba-origin-frame .fba-origin-state-overlay{position:absolute;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;bottom:0;left:50%;transform:translateX(-50%);width:28px;height:14px;min-width:0;min-height:0;max-width:28px;padding:0 2px;border:0;border-radius:0;background:transparent;color:var(--text);font-family:inherit;font-size:14px;font-weight:700;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Actual state stays readable below a quiet pin; never infer it from postal data. */
+.fba-origin-frame .fba-origin-pin{display:flex;flex-direction:column;align-items:center;gap:1px;width:28px;min-height:33px;flex:0 0 auto}
+.fba-origin-frame .fba-origin-state-overlay{position:static;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:auto;height:auto;min-width:0;min-height:0;max-width:28px;padding:0 2px;border:0;border-radius:0;background:transparent;color:var(--text);font-family:inherit;font-size:16px;font-weight:600;line-height:18px;white-space:nowrap}
 
 .fba-shipment-table td[data-column=status]{overflow:visible}
 #fba-depletion-dialog .fba-parent-demand table{width:100%;border-collapse:collapse}

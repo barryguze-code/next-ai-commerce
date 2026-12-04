@@ -365,6 +365,7 @@ public class CatalogImportService {
               dimension_unit=coalesce(work.case_dimension_unit,product.dimension_unit),net_weight=coalesce(work.case_weight,product.net_weight),weight_unit=coalesce(work.case_weight_unit,product.weight_unit),updated_at=now()
             FROM catalog_import_work work WHERE product.id=work.global_id AND work.is_new
             """);
+        var packagingOverrides=VendorPackagingOverrides.capture(jdbc,tenantId,source.vendorId(),jdbc.queryForList("SELECT item_id FROM catalog_import_work",UUID.class));
         jdbc.update("UPDATE account_catalog_items item SET preferred_vendor_id=coalesce(item.preferred_vendor_id,?),updated_at=now() FROM catalog_import_work work WHERE item.tenant_id=? AND item.id=work.item_id",source.vendorId(),tenantId);
         reportProgress(tenantId,importId,rows.size()/2);
         jdbc.update("""
@@ -401,14 +402,15 @@ public class CatalogImportService {
               vendor_item_code=EXCLUDED.vendor_item_code,list_cost=EXCLUDED.list_cost,discount_rate=EXCLUDED.discount_rate,
               currency=EXCLUDED.currency,is_default=true,units_of_sale=EXCLUDED.units_of_sale,
               suggested_retail=EXCLUDED.suggested_retail,minimum_order_quantity=EXCLUDED.minimum_order_quantity,
-              packaging_version_id=EXCLUDED.packaging_version_id,updated_at=now()
-            """,tenantId,source.vendorId(),source.currency());
+              packaging_version_id=coalesce(CASE WHEN %s=%s THEN %s END,EXCLUDED.packaging_version_id),updated_at=now()
+            """.formatted(VendorPackagingOverrides.codeSql("vendor_catalog_offers"),VendorPackagingOverrides.codeSql("EXCLUDED"),VendorPackagingOverrides.preservedSql("vendor_catalog_offers")),tenantId,source.vendorId(),source.currency());
         jdbc.update("""
             UPDATE catalog_import_work work SET offer_id=offer.id FROM vendor_catalog_offers offer
             WHERE offer.tenant_id=? AND offer.vendor_id=? AND offer.account_catalog_item_id=work.item_id
               AND offer.effective_from=coalesce(work.effective_from,current_date)
             """,tenantId,source.vendorId());
         reportProgress(tenantId,importId,rows.size()*8/10);
+        for(var target:jdbc.queryForList("SELECT item_id,offer_id FROM catalog_import_work"))VendorPackagingOverrides.carry(jdbc,tenantId,source.vendorId(),(UUID)target.get("offer_id"),packagingOverrides.get((UUID)target.get("item_id")));
         jdbc.update("""
             INSERT INTO vendor_cost_history(tenant_id,vendor_offer_id,source_type,source_reference,list_cost,
               discount_rate,net_unit_cost,currency,changed_by)

@@ -10,7 +10,7 @@ test('basket survives pagination and menus, isolates accounts, and case save sta
  const browser=await chromium.launch({headless:true,...(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{})});
  try{
   const page=await browser.newPage();page.on('dialog',d=>d.accept());
-  const script=fs.readFileSync(path.resolve('src/main/resources/static/js/replenishment-draft.js'),'utf8');
+  const script=(fs.readFileSync('src/main/resources/static/js/case-unit-fields.js','utf8')+'\n'+fs.readFileSync(path.resolve('src/main/resources/static/js/replenishment-draft.js'),'utf8'));
   await page.route('http://basket.test/**',async route=>{
    const url=new URL(route.request().url());if(url.pathname.endsWith('/plans'))return route.fulfill({json:[]});
    if(url.pathname==='/save'){await route.fulfill({contentType:'application/json',body:JSON.stringify({pack:6,cases:4,each:24})});return;}
@@ -40,7 +40,7 @@ test('basket survives pagination and menus, isolates accounts, and case save sta
 test('basket preserves whole units, formats cases, calculates totals and keeps duplicate edits',async()=>{
  const browser=await chromium.launch({headless:true,...(process.env.TEST_BROWSER_CHANNEL?{channel:process.env.TEST_BROWSER_CHANNEL}:{})});
  try{const page=await browser.newPage();page.on('dialog',d=>d.accept());
- await page.route('http://basket-values.test/**',route=>{if(new URL(route.request().url()).pathname.endsWith('/plans'))return route.fulfill({json:[]});if(new URL(route.request().url()).pathname.endsWith('/suggested-po'))return route.fulfill({json:{ready:true,items:[{...item,name:'Test product',cost:1.25}]}});return route.fulfill({contentType:'text/html',body:`<main data-basket-scope="values:user"><table><thead><tr><th>Item</th></tr></thead><tbody><tr data-replenishment-row data-item="test" data-name="Test product" data-code="123" data-vendor="Vendor" data-dc="41" data-pack="12" data-cost="1.25"><td><input data-po-cases type="number" step="any"></td></tr></tbody></table><button data-basket-open>Basket preview <span data-basket-count>0</span></button>${dialogs}</main><script>${fs.readFileSync(path.resolve('src/main/resources/static/js/replenishment-draft.js'),'utf8')}</script>`});});
+ await page.route('http://basket-values.test/**',route=>{if(new URL(route.request().url()).pathname.endsWith('/plans'))return route.fulfill({json:[]});if(new URL(route.request().url()).pathname.endsWith('/suggested-po'))return route.fulfill({json:{ready:true,items:[{...item,name:'Test product',cost:1.25}]}});return route.fulfill({contentType:'text/html',body:`<main data-basket-scope="values:user"><table><thead><tr><th>Item</th></tr></thead><tbody><tr data-replenishment-row data-item="test" data-name="Test product" data-code="123" data-vendor="Vendor" data-dc="41" data-pack="12" data-cost="1.25"><td><input data-po-cases type="number" step="any"></td></tr></tbody></table><button data-basket-open>Basket preview <span data-basket-count>0</span></button>${dialogs}</main><script>${(fs.readFileSync('src/main/resources/static/js/case-unit-fields.js','utf8')+'\n'+fs.readFileSync(path.resolve('src/main/resources/static/js/replenishment-draft.js'),'utf8'))}</script>`});});
  await page.goto('http://basket-values.test/');await page.waitForFunction(()=>document.querySelector('[data-basket-count]').textContent==='1');
  await page.getByRole('button',{name:'Basket preview 1'}).click();
  const cases=page.getByLabel('Cases for Test product'),each=page.getByLabel('Each for Test product');

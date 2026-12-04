@@ -14,9 +14,7 @@ public class ReplenishmentDataLoader {
     public ReplenishmentDataLoader(JdbcTemplate jdbc, InventoryRepository inventory) {
         this.jdbc=jdbc; this.inventory=inventory;
     }
-    List<Map<String,Object>> load(UUID tenant, int offset) {
-        jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenant.toString());
-        var rows=jdbc.queryForList("""
+    private static final String CATALOGUE_ROWS="""
             SELECT offer.unit_cost,item.id,coalesce(item.display_name,product.canonical_name) name,
                    coalesce(offer.vendor_item_code,item.account_sku,'—') code,
                    offer.vendor_id,coalesce(offer.vendor_name,'Choose vendor') vendor,coalesce(offer.vendor_code,'—') vendor_code,coalesce(offer.dc,'') dc,
@@ -34,6 +32,10 @@ public class ReplenishmentDataLoader {
                 ORDER BY o.is_default DESC,o.updated_at DESC,o.id LIMIT 1
             ) offer ON true
             WHERE item.tenant_id=? AND item.status='ACTIVE'
+            """;
+    List<Map<String,Object>> load(UUID tenant, int offset) {
+        jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenant.toString());
+        var rows=jdbc.queryForList(CATALOGUE_ROWS+"""
               AND EXISTS(SELECT 1 FROM marketplace_sku_mapping_components c
                 JOIN marketplace_sku_mappings m ON m.tenant_id=c.tenant_id AND m.id=c.marketplace_sku_mapping_id
                 JOIN amazon_order_items oi ON oi.tenant_id=m.tenant_id AND oi.marketplace_connection_id=m.marketplace_connection_id AND oi.seller_sku=m.marketplace_sku
@@ -44,9 +46,19 @@ public class ReplenishmentDataLoader {
                   AND upper(coalesce(o.fulfillment_channel,'MFN')) NOT IN ('AFN','AMAZON'))
             ORDER BY coalesce(item.display_name,product.canonical_name),item.id LIMIT 25 OFFSET ?
             """,tenant,offset);
+        return enrich(tenant,rows);
+    }
+    List<Map<String,Object>> loadByIds(UUID tenant,List<UUID> ids){
+        if(ids.isEmpty())return List.of();if(ids.size()>100)throw new IllegalArgumentException("Choose up to 100 visible catalogue products.");
+        jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenant.toString());
+        var args=new ArrayList<Object>();args.add(tenant);args.addAll(ids);
+        return enrich(tenant,jdbc.queryForList(CATALOGUE_ROWS+" AND item.deleted_at IS NULL AND product.deleted_at IS NULL AND item.id IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+")",args.toArray()));
+    }
+    private List<Map<String,Object>> enrich(UUID tenant,List<Map<String,Object>> rows){
         List<UUID> ids=rows.stream().map(r->(UUID)r.get("id")).toList();
         Map<UUID,List<InventoryRepository.InventoryView>> positions=new HashMap<>();
         if(!ids.isEmpty())for(var p:inventory.inventory(tenant,ids))positions.computeIfAbsent(p.itemId(),ignored->new ArrayList<>()).add(p);
+        var warehouseStocks=new PhysicalWarehouseStock(jdbc).load(tenant,positions.values().stream().flatMap(List::stream).toList());
         var policy=inventory.shelfLifePolicy(tenant);
         var today=LocalDate.now(ZoneId.of("America/Los_Angeles"));
         Map<UUID,List<Map<String,Object>>> skus=new HashMap<>();
@@ -100,7 +112,7 @@ public class ReplenishmentDataLoader {
             for(var sku:details)skus.computeIfAbsent((UUID)sku.get("item_id"),ignored->new ArrayList<>()).add(sku);
         }
         for(var row:rows) {
-            UUID id=(UUID)row.get("id");
+            UUID id=(UUID)row.get("id");row.put("warehouseStock",warehouseStocks.get(id));
             var stock=positions.getOrDefault(id,List.of());
             BigDecimal available=BigDecimal.ZERO,physical=BigDecimal.ZERO,reserved=BigDecimal.ZERO,expired=BigDecimal.ZERO,soon=BigDecimal.ZERO;
             for(var p:stock) {

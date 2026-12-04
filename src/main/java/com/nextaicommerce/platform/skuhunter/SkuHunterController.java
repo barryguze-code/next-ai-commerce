@@ -15,6 +15,8 @@ import com.nextaicommerce.platform.web.*;
 public class SkuHunterController {
  @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.skuhunter.nativeworkbook.NativeShippingTemplateRevision shippingRevision;
  @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.skuhunter.nativeworkbook.NativeProductFactRevision productFactRevision;
+ @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.skuhunter.nativeworkbook.NativeUploadReadiness uploadReadiness;
+ @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.skuhunter.nativeworkbook.NativeUploadPreparation uploadPreparation;
  private final WorkspaceAccessRepository workspace;private final SkuHunterRepository hunter;private SkuHunterFiles files;private SkuHunterWorkspace hunterWorkspace;
  public SkuHunterController(WorkspaceAccessRepository workspace,SkuHunterRepository hunter){this.workspace=workspace;this.hunter=hunter;}
  @org.springframework.beans.factory.annotation.Autowired public SkuHunterController(WorkspaceAccessRepository workspace,SkuHunterRepository hunter,SkuHunterFiles files,SkuHunterWorkspace hunterWorkspace){this(workspace,hunter);this.files=files;this.hunterWorkspace=hunterWorkspace;}
@@ -43,6 +45,8 @@ public class SkuHunterController {
   response.setHeader("Cache-Control","no-store");var s=scope(session,actor,false);origin(s,originScope);SkuHunterWorkspace.Family result;try{result=hunterWorkspace.family(s.tenant(),s.store(),s.market(),SkuHunterWorkspace.tab(tab),key,revision);}catch(IllegalArgumentException error){throw new ResponseStatusException(error.getMessage().contains("changed")?HttpStatus.CONFLICT:HttpStatus.NOT_FOUND,error.getMessage());}
   model.addAttribute("hunterView",result.view());model.addAttribute("group",result.group());model.addAttribute("canWork",workspace.canOperateAccount(s.tenant(),actor.getName()));model.addAttribute("hunterAmazonDomain",com.nextaicommerce.platform.marketplace.MarketplaceLinks.amazonDomain(s.market()));model.addAttribute("hunterMarketplace",s.market());return "fragments/sku-hunter-family :: family";
  }
+ @GetMapping({"/files/{id}/readiness","/files/{id}/completion"}) @ResponseBody Map<String,Object> readiness(@PathVariable UUID id,@RequestParam String originScope,HttpSession session,Authentication actor,jakarta.servlet.http.HttpServletResponse response){response.setHeader("Cache-Control","no-store");var s=scope(session,actor,false);origin(s,originScope);return uploadReadiness.inspect(s.tenant(),s.store(),id);}
+ @PostMapping("/files/{id}/prepare-upload") @ResponseBody Map<String,Object> prepareUpload(@PathVariable UUID id,@RequestBody com.nextaicommerce.platform.skuhunter.nativeworkbook.NativeUploadPreparation.Request request,HttpSession session,Authentication actor){var s=scope(session,actor,true);origin(s,request.originScope());return uploadPreparation.prepare(s.tenant(),s.store(),s.market(),id,request,actor.getName());}
  record ShippingSelection(String shippingTemplate,String expectedSha,String originScope){}
  private void origin(Scope s,String expected){if(!Objects.equals(s.tenant()+":"+s.store(),expected))throw new ResponseStatusException(HttpStatus.CONFLICT,"The selected account or store changed. Reopen SKU Hunter.");}
  record ProductFactSelection(String originScope,String expectedSha,String factsSha256){}

@@ -13,7 +13,7 @@ test('matching preserves headerless samples and rejects different batch structur
   const first=preview('first.csv'),second=preview('different.csv');first.headed.headers=['Code','Description','Quantity'];first.headed.samples=[{Code:'001',Description:'Product',Quantity:'42'}];second.headed={...first.headed,headers:[...first.headed.headers,'Extra']};
   await page.route('**/columns/preview',route=>route.fulfill({json:[first,second]}));
   await page.goto('http://receiving.test/');
-  await page.evaluate(()=>{document.querySelector('[name=vendorId]').innerHTML='<option value="vendor">Vendor</option>';document.querySelector('#session-dialog').showModal();window.submissions=0;});
+  await page.evaluate(()=>{document.querySelector('[name=vendorId]').innerHTML='<option value="vendor">Vendor</option>';document.querySelector('select[name=warehouseId]').innerHTML='<option value="warehouse">Warehouse</option>';document.querySelector('#session-dialog').showModal();window.submissions=0;});
   await page.addScriptTag({path:'src/main/resources/static/js/receiving-columns.js'});
   await page.evaluate(()=>document.querySelector('#session-dialog form').addEventListener('submit',e=>{if(e.defaultPrevented)return;window.submissions++;e.preventDefault();}));
   await page.locator('[name=files]').setInputFiles({name:'first.csv',mimeType:'text/csv',buffer:Buffer.from('001,Product,42')});
@@ -45,7 +45,7 @@ test('explicit per-file matching accepts headed equivalents, scrolls over mappin
  await page.route('**/columns/preview',r=>r.fulfill({json:[{filename:'headerless.csv',needsMapping:true,headed:sheet,headerless:raw},{filename:'headed.csv',needsMapping:false,headed:sheet,headerless:raw}]}));
  await page.goto('http://receiving.test/');
  for(const css of ['app','brand','access','platform-controls','catalog-import','receiving','receiving-work'])await page.addStyleTag({path:'src/main/resources/static/css/'+css+'.css'});
- await page.evaluate(()=>{document.querySelector('[name=vendorId]').innerHTML='<option value="vendor">Vendor</option>';document.querySelector('#session-dialog').showModal();});
+ await page.evaluate(()=>{document.querySelector('[name=vendorId]').innerHTML='<option value="vendor">Vendor</option>';document.querySelector('select[name=warehouseId]').innerHTML='<option value="warehouse">Warehouse</option>';document.querySelector('#session-dialog').showModal();});
  await page.addScriptTag({path:'src/main/resources/static/js/receiving-columns.js'});
  await page.locator('[name=files]').setInputFiles({name:'first.csv',mimeType:'text/csv',buffer:Buffer.from('001,Pot,42')});
  await page.locator('#session-dialog .primary-button').click();await page.locator('[data-file-index="1"]').waitFor();
@@ -72,7 +72,7 @@ test('unfamiliar headed files keep headings selected and never submit the header
  const headed={headers,samples:[{'Item code':'1000015745001','Item name':'Pot','Quantity':'42'}],totalRows:6};
  const raw={headers:['Column 1','Column 2','Column 3'],samples:[{'Column 1':'Item code','Column 2':'Item name','Column 3':'Quantity'}],totalRows:7};
  await page.route('**/columns/preview',r=>r.fulfill({json:[{filename:'TikTok Orders - Sheet2.csv',needsMapping:true,headed,headerless:raw}]}));
- await page.goto('http://receiving.test/');await page.evaluate(()=>{document.querySelector('[name=vendorId]').innerHTML='<option value="vendor">Vendor</option>';document.querySelector('#session-dialog').showModal();});
+ await page.goto('http://receiving.test/');await page.evaluate(()=>{document.querySelector('[name=vendorId]').innerHTML='<option value="vendor">Vendor</option>';document.querySelector('select[name=warehouseId]').innerHTML='<option value="warehouse">Warehouse</option>';document.querySelector('#session-dialog').showModal();});
  await page.addScriptTag({path:'src/main/resources/static/js/receiving-columns.js'});
  await page.locator('[name=files]').setInputFiles({name:'TikTok Orders - Sheet2.csv',mimeType:'text/csv',buffer:Buffer.from('Item code,Item name,Quantity\n001,Pot,42')});
  await page.locator('#session-dialog .primary-button').click();await page.locator('[data-file-index]').waitFor();
@@ -92,7 +92,7 @@ test('wide invoice previews remain inside the fixed matcher with enhanced choice
  const sample=Object.fromEntries(headers.map(h=>[h,h==='Description'?'Fixture product':h==='ShipQuantity'?'42':'1']));
  await page.route('**/columns/preview',r=>r.fulfill({json:[{filename:'invoice.csv',needsMapping:false,headed:{headers,samples:[sample],totalRows:1}}]}));
  await page.goto('http://receiving.test/');for(const css of ['app','brand','access','platform-controls','catalog-import','receiving','receiving-work'])await page.addStyleTag({path:'src/main/resources/static/css/'+css+'.css'});
- await page.evaluate(()=>{document.querySelector('[name=vendorId]').innerHTML='<option value="vendor">Vendor</option>';document.querySelector('#session-dialog').showModal();});
+ await page.evaluate(()=>{document.querySelector('[name=vendorId]').innerHTML='<option value="vendor">Vendor</option>';document.querySelector('select[name=warehouseId]').innerHTML='<option value="warehouse">Warehouse</option>';document.querySelector('#session-dialog').showModal();});
  await page.addScriptTag({path:'src/main/resources/static/js/platform-controls.js'});await page.addScriptTag({path:'src/main/resources/static/js/receiving-columns.js'});
  await page.locator('[name=files]').setInputFiles({name:'invoice.csv',mimeType:'text/csv',buffer:Buffer.from('fixture')});await page.locator('#session-dialog .primary-button').click();await page.locator('[data-file-index]').waitFor();
  await page.addStyleTag({path:'src/main/resources/static/css/ux-components.css'});

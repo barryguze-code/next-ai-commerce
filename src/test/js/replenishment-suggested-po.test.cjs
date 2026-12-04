@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
-const source=fs.readFileSync('src/main/resources/static/js/replenishment-draft.js','utf8'),template=fs.readFileSync('src/main/resources/templates/replenishment-draft.html','utf8');
+const source=(fs.readFileSync('src/main/resources/static/js/case-unit-fields.js','utf8')+'\n'+fs.readFileSync('src/main/resources/static/js/replenishment-draft.js','utf8')),template=fs.readFileSync('src/main/resources/templates/replenishment-draft.html','utf8');
 const dialogs=template.slice(template.indexOf('<dialog id="rp-basket"'),template.indexOf('<th:block th:replace="~{fragments/inventory-history-panel'));
 const key='replenishment-basket:v1:account:user';
 const items=Array.from({length:88},(_,n)=>({id:'item-'+n,name:'Product '+n,code:'000'+n,vendor:'Vendor A',vendorId:'a',pack:12,each:24,cost:1,currency:'USD'}));

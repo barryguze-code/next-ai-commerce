@@ -12,13 +12,13 @@ test('all requested consumers compose once, keep original commands and search fo
   await p.evaluate(()=>document.documentElement.classList.add('table-composing'));
   assert.equal(await p.locator('[data-table-command]').filter({visible:true}).count(),0,file+' pending commands');
   assert.equal(await p.locator('[data-table-toolbar] input[type=search]').isVisible(),true,file+' search');
-  await p.addScriptTag({path:root+'static/js/table-widget.js'});await p.addScriptTag({path:root+'static/js/table-data-tools.js'});
+  await p.addScriptTag({path:root+'static/js/table-widget.js'});await p.addScriptTag({path:root+'static/js/table-data-tools.js'});await p.addScriptTag({path:root+'static/js/table-composition.js'});
   assert.equal(await p.locator('[data-table-composition]').getAttribute('data-table-composed'),'true',file+' ready');
-  assert.equal(await p.locator('.table-standard-toolbar').count(),1,file+' single toolbar');
+  assert.equal(await p.locator('.table-standard-toolbar').count(),1,file+' single toolbar');assert.equal(await p.locator('.table-header-strip').count(),1,file+' single command strip');assert.equal(await p.locator('.table-header-strip .table-command-menu').count(),1,file+' Actions above search');
   assert.equal(await p.getByLabel('Actions',{exact:true}).count(),1,file+' single Actions');
   assert.deepEqual(await p.evaluate(()=>({fields:[...originalSearch.form.elements].map(e=>e.name).filter(Boolean).sort(),id:originalSearch.id})),before,file+' form scope retained');
   assert.equal(await p.evaluate(()=>originalCommands.every(e=>e.isConnected&&!!e.closest('.table-command-menu'))),true,file+' moved original commands');
-  const plus=p.getByLabel('Add shortcuts menu',{exact:true});
+  const plus=p.getByRole('button',{name:/^(Add shortcuts menu|Edit action shortcuts)$/});
   const available=await p.locator('.table-command-group [data-command-id]:not(:disabled)').count();
   if(available){assert.equal(await plus.isVisible(),true,file+' plus');await plus.click();const command=p.locator('.table-shortcut-command [data-command-id]:not(:disabled)').filter({visible:true}).first();await command.click();assert.equal(await p.evaluate(()=>invoked),0,file+' plus never executes');assert.equal(await p.locator('[data-shortcut-id]').count(),1,file+' one shortcut');}
   else assert.equal(await plus.isVisible(),false,file+' no forged commands');

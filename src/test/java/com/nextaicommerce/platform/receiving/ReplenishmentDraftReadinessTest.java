@@ -12,7 +12,7 @@ class ReplenishmentDraftReadinessTest {
   UUID tenant=UUID.randomUUID();var service=mock(ReplenishmentSuggestions.class);var catalog=mock(com.nextaicommerce.platform.catalog.CatalogRepository.class);
   var session=new MockHttpSession();session.setAttribute("selectedTenantId",tenant);session.setAttribute("selectedTenantName","Fixture");
   when(service.snapshot(tenant)).thenReturn(null,new ReplenishmentSuggestions.Snapshot(List.of(),java.time.Instant.now()));when(service.configuration(tenant)).thenReturn(Map.of());
-  var controller=new ReplenishmentDraftController(service,catalog,mock(com.nextaicommerce.platform.orders.SkuRefundHistory.class));var model=new ExtendedModelMap();var auth=new UsernamePasswordAuthenticationToken("fixture","",List.of(new SimpleGrantedAuthority("ROLE_OWNER")));
+  var controller=new ReplenishmentDraftController(service,catalog,mock(com.nextaicommerce.platform.orders.SkuRefundHistory.class));org.springframework.test.util.ReflectionTestUtils.setField(controller,"otherProducts",mock(ReplenishmentOtherProducts.class));var model=new ExtendedModelMap();var auth=new UsernamePasswordAuthenticationToken("fixture","",List.of(new SimpleGrantedAuthority("ROLE_OWNER")));
   assertThat(controller.draft(session,auth,model,"",0,25,"all")).isEqualTo("replenishment-draft");assertThat(model.get("pending")).isEqualTo(true);verify(service).ensureFresh(tenant);
  }
  @Test void refreshPreservesSearchFilterAndPage(){

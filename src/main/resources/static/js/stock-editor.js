@@ -60,7 +60,7 @@
       await load(ids,context);
     }catch(error){loading.hidden=true;feedback.textContent=error.message;feedback.className='error';feedback.hidden=false}
   };
-  window.openSharedInventoryReceipt=()=>open(true);
+  window.openSharedInventoryReceipt=()=>window.NextAiManualPackingList?.open();
   form.elements.itemId.addEventListener('change',selectItem);
   form.elements.locationId.addEventListener('change',balance);form.elements.expirationDate.addEventListener('change',balance);
   search.addEventListener('input',()=>{

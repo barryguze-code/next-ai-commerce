@@ -72,3 +72,21 @@ html body.app-page .sku-workspace .sku-fulfillment-condition{display:block;margi
 /* Mapping uses the same transparent compact frame in Marketplace and Orders. */
 html body.app-page :is(.sku-mapping-icon,.order-inline-mapping-trigger,.platform-mapping-slot){display:inline-flex!important;align-items:center;justify-content:center;box-sizing:border-box;width:28px!important;height:28px!important;min-width:28px!important;min-height:28px!important;max-width:28px!important;max-height:28px!important;padding:4px!important;border:1px solid var(--line,#ccd9e9)!important;border-radius:7px!important;background:transparent!important;box-shadow:none!important;overflow:visible;flex:none}
 html body.app-page :is(.sku-mapping-icon,.order-inline-mapping-trigger,.platform-mapping-slot)>img{position:static!important;inset:auto!important;box-sizing:border-box;display:block;width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;max-width:20px!important;max-height:20px!important;object-fit:contain;flex:none;margin:0!important;padding:0!important;background:transparent}
+
+/* One domain tab/command strip, followed by the existing search/control strip. */
+html body.app-page .shared-table-composition>.table-header-strip{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}
+html body.app-page .shared-table-composition .table-header-tabs{flex:1 1 0;min-width:0}
+html body.app-page .shared-table-composition .table-header-tabs :is(.table-status-strip,.inventory-filter-row,.order-tab-panel,.table-tab-overflow){padding:0!important;margin:0!important;border:0!important;background:transparent!important;min-width:0}
+html body.app-page .shared-table-composition>.table-header-strip>.table-sync-actions{margin-inline-start:auto;flex:0 0 auto}
+html body.app-page .shared-table-composition>.table-standard-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-width:0}
+html body.app-page .shared-table-composition>.table-standard-toolbar>[data-column-control]{margin-inline-start:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+html body.app-page .table-header-tabs[hidden]{display:none}
+
+html body.app-page .table-header-strip>:is(.table-data-status,.table-applied-filter-summary){flex:0 1 100%;min-width:0;margin:0;padding:0;color:var(--muted);overflow-wrap:anywhere}
+html body.app-page .table-header-strip>:is(.table-data-status:empty,.table-applied-filter-summary[hidden]){display:none}
+/* Existing domain classifications; presentation only, never inferred from label text. */
+html body.app-page .shared-table-composition{--table-general-ink:#245db7;--table-general-fill:#edf4ff;--table-problem-ink:#ad303e;--table-problem-fill:#d93b4910;--table-info-ink:#a96514;--table-info-fill:#fff2dc}
+html[data-theme=dark] body.app-page .shared-table-composition{--table-general-ink:#a8cdff;--table-general-fill:#1a304d;--table-problem-ink:#ffb8bd;--table-problem-fill:#ef66751a;--table-info-ink:#e4a14f;--table-info-fill:#332718}
+html body.app-page .shared-table-composition :is(.shelf-status.healthy,.rw-status-badge.complete,.rw-status-badge.success){color:var(--table-general-ink);background:var(--table-general-fill)}
+html body.app-page .shared-table-composition :is(.shelf-status.expired,.shelf-status.cannot_sell,.rw-status-badge.danger){color:var(--table-problem-ink);background:var(--table-problem-fill)}
+html body.app-page .shared-table-composition :is(.shelf-status.act_soon,.rw-status-badge.partial,.rw-status-badge.warning){color:var(--table-info-ink);background:var(--table-info-fill)}

@@ -145,7 +145,7 @@ function composeTabs(card){
  [...card.querySelectorAll('.order-tab-caption')].filter(n=>n.closest('.data-card,.table-widget-surface,.receive-lines,.desk-card,[data-table-composition]')===card).forEach(caption=>caption.remove());
  for(const bar of [...card.querySelectorAll('.inventory-filter-bar,.sku-filter-bar,.order-filters')].filter(n=>n.closest('.data-card,.table-widget-surface,.receive-lines,.desk-card,[data-table-composition]')===card)){
   const strip=bar.closest('.inventory-filter-row,.order-tab-panel')||bar.closest('.table-tab-overflow')||bar;if(strip!==bar)bar.classList.remove('table-status-strip');strip.classList.add('table-status-strip');
-  if(header&&card.contains(strip)&&!header.contains(strip))header.after(strip);
+  if(header&&card.contains(strip)&&!header.contains(strip)&&!strip.closest('.table-header-strip'))header.after(strip);
   const tabs=[...bar.children].filter(el=>el.matches('a,button')&&el.querySelector('b,.order-tab-count'));
   for(const tab of tabs){for(const node of tab.childNodes)if(node.nodeType===3&&node.textContent.trim()){const text=node.textContent;node.textContent=text.replace(/Buybox Lost/g,'Buybox lost').replace(/Out Of Stock/g,'Out of stock');}}
   const tone=tab=>tab.matches('.sku-alert-tab,.order-alert-tab,[data-filter="BLOCKED"],[data-status="oos"],[data-status="overstock"]')?'red':tab.matches('.sku-info-tab,.order-informative-tab,[data-filter="ACT_SOON"],[data-status="low"]')?'amber':'blue';
@@ -390,7 +390,7 @@ const filterControl=document.createElement('div');filterControl.className='table
   exportButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>';
   exportButton.setAttribute('aria-label','Download table as CSV');
   exportButton.title=isServer?'Download all matching pages with your visible columns':'Download all filtered rows with your visible columns';host.append(exportButton);composeTable(card,toolbar,host,search);composeTabs(card);window.NextAiTableComposition?.placeCommands(card);
-  const status=document.createElement('span');status.className='table-data-status';status.setAttribute('role','status');toolbar.after(status);
+  const status=document.createElement('span');status.className='table-data-status';status.setAttribute('role','status');toolbar.after(status);window.NextAiTableComposition?.placeCommands(card);
   let footer=null,pageLabel=null,updatePager=null;
   if(isServer){
     serverPager.classList.add('table-footer','table-standard-pagination');

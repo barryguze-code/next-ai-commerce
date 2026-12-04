@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
-const source=fs.readFileSync('src/main/resources/static/js/replenishment-draft.js','utf8'),template=fs.readFileSync('src/main/resources/templates/replenishment-draft.html','utf8');
+const source=(fs.readFileSync('src/main/resources/static/js/case-unit-fields.js','utf8')+'\n'+fs.readFileSync('src/main/resources/static/js/replenishment-draft.js','utf8')),template=fs.readFileSync('src/main/resources/templates/replenishment-draft.html','utf8');
 const dialogs=template.slice(template.indexOf('<dialog id="rp-basket"'),template.indexOf('<th:block th:replace="~{fragments/inventory-history-panel'));
 const items=[{id:'11111111-1111-1111-1111-111111111111',name:'=Dangerous product',code:'000123',upc:'008800123456',vendorId:'a',vendor:'Vendor A',dc:'41',pack:12,each:24,cost:1.2345,currency:'USD'},{id:'22222222-2222-2222-2222-222222222222',name:'Second',code:'000456',vendorId:'b',vendor:'Vendor B',dc:'',pack:6,each:12,cost:2,currency:'USD'}];
 async function setup(mode='ok'){

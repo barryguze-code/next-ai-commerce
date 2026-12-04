@@ -258,6 +258,8 @@ public class ReceivingRepository {
             """,(rs,row)->rs.getObject(1,LocalDate.class),tenantId,sessionId);
     }
 
+    public UUID receivingWarehouse(UUID tenant,UUID requested){return new ReceivingWarehouses(jdbc).chooseNew(tenant,requested);}
+    public void bindNewSessionWarehouse(UUID tenant,UUID session,UUID warehouse){new ReceivingWarehouses(jdbc).chooseNew(tenant,warehouse);jdbc.update("UPDATE receiving_documents SET warehouse_id=? WHERE tenant_id=? AND receiving_session_id=? AND warehouse_id IS NULL",warehouse,tenant,session);}
     @Transactional
     public UUID createSession(UUID tenantId, String actorEmail, String reference, String currency,
             BigDecimal freight, BigDecimal duty, BigDecimal other, String allocation) {
@@ -459,7 +461,8 @@ public class ReceivingRepository {
               AND line.id=item.receiving_line_id AND line.raw_data->>'PriceBasis'='CASE'
             """,unitsPerCase,tenantId,itemId);
         ReceiveTarget target=target(tenantId,sessionId,itemId);
-        UUID receiptLocation=resolveItemLocation(tenantId,target.accountItemId(),locationId);
+        UUID receiptLocation=new ReceivingWarehouses(jdbc).requireLineLocation(tenantId,itemId,target.accountItemId(),locationId);
+        jdbc.update("INSERT INTO account_catalog_item_locations(tenant_id,account_catalog_item_id,location_id,is_default) VALUES (?,?,?,false) ON CONFLICT DO NOTHING",tenantId,target.accountItemId(),receiptLocation);
         if(updateDefaultCost) catalog.updateDefaultFromInvoice(tenantId,actorEmail,target.accountItemId(),target.vendorId(),target.unitCost(),target.currency(),sessionId.toString());
         BigDecimal total=zero(cases).multiply(unitsPerCase).add(zero(eaches));
         if(total.signum()<=0) throw new IllegalArgumentException("Enter at least one case or each.");

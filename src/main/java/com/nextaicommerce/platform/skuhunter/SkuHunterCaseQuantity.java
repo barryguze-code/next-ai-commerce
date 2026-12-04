@@ -16,12 +16,12 @@ final class SkuHunterCaseQuantity {
   LEFT JOIN global_product_packaging_versions packaging ON packaging.id=offer.packaging_version_id
    AND packaging.global_product_id=product.id AND packaging.status='ACTIVE'
    AND packaging.vendor_key=upper(regexp_replace(coalesce(vendor.vendor_code,vendor.name),'[^A-Za-z0-9]','','g'))
-   AND packaging.catalog_scope=catalog_vendor_scope(c.tenant_id,vendor.distribution_center)
+   AND (packaging.catalog_scope=catalog_vendor_scope(c.tenant_id,vendor.distribution_center) OR (%s))
    AND packaging.normalized_vendor_item_code=regexp_replace(upper(regexp_replace(offer.vendor_item_code,'[^A-Za-z0-9]','','g')),'^0+(?!$)','')
   WHERE c.tenant_id=? AND c.marketplace_connection_id=?
    AND EXISTS(SELECT 1 FROM global_product_identifiers identifier WHERE identifier.global_product_id=product.id AND identifier.identity_key=catalog_identifier_key('UPC',c.upc))
   ORDER BY c.id LIMIT 4001
-  """,tenant,store));}
+  """.formatted(com.nextaicommerce.platform.catalog.VendorPackagingOverrides.validSql("packaging","offer","item","vendor")),tenant,store));}
  static Map<UUID,Integer> resolve(List<Map<String,Object>> rows){if(rows.size()>4000)throw new IllegalArgumentException("Narrow supplier case catalogue rows.");var values=new HashMap<UUID,Set<Integer>>();var invalid=new HashSet<UUID>();for(var row:rows){UUID id=(UUID)row.get("candidate_id");try{BigDecimal value=new BigDecimal(Objects.toString(row.get("case_each"),""));int count=value.intValueExact();if(count<=0)throw new ArithmeticException();values.computeIfAbsent(id,k->new HashSet<>()).add(count);}catch(NumberFormatException|ArithmeticException error){invalid.add(id);}}var result=new HashMap<UUID,Integer>();values.forEach((id,counts)->{if(counts.size()==1&&!invalid.contains(id))result.put(id,counts.iterator().next());});return Map.copyOf(result);}
  static boolean singleUnitCase(JdbcTemplate jdbc,UUID tenant,UUID store,UUID candidate){var anchors=jdbc.queryForList("SELECT retail.id FROM sku_hunter_candidates pack JOIN sku_hunter_candidates retail ON retail.tenant_id=pack.tenant_id AND retail.marketplace_connection_id=pack.marketplace_connection_id AND retail.batch_id=pack.batch_id AND retail.base_product_key='retail-'||pack.base_product_key AND retail.account_item_id=pack.account_item_id WHERE pack.tenant_id=? AND pack.marketplace_connection_id=? AND pack.id=? AND pack.pack_units=1",UUID.class,tenant,store,candidate);return anchors.size()==1&&Integer.valueOf(1).equals(read(jdbc,tenant,store).get(anchors.getFirst()));}
  static String label(Integer count){return count==null?"—":"1 case · "+count+(count==1?" unit":" units");}

@@ -2,6 +2,7 @@
 (()=>{
  'use strict';
  if(typeof document==='undefined')return;
+ document.querySelectorAll('[data-po-remove]').forEach(button=>{if(window.NextAiIcons?.create)button.replaceChildren(window.NextAiIcons.create('action:listRemove'));});
  const rows=[...document.querySelectorAll('[data-replenishment-row]')],basket=new Map();
  let legacyZeroRows=false;
  const $=s=>document.querySelector(s),text=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n;};
@@ -112,7 +113,7 @@
  }
  let manualGeneration=0,manualTimer;
  function manualPicture(item){const frame=text('span','');frame.className='rp-po-picture';const fallback=()=>{frame.replaceChildren(text('span',item.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase()));};if(item.image){const image=document.createElement('img');image.src=item.image;image.alt='';image.onerror=fallback;frame.append(image);}else fallback();return frame;}
- function quantityField(line,item,label){const wrap=text('label',label),input=document.createElement('input');input.type='number';input.min='0';if(label==='Each')input.max='100000000';input.step=label==='Cases'?'any':'1';input.setAttribute('aria-label',label+' for '+item.name);wrap.append(input);line.append(wrap);return input;}
+ function quantityField(line,item,label){return window.NextAiCaseUnitFields.field(line,item.name,label);}
  function focusPoItem(id){const line=[...document.querySelectorAll('.rp-basket-line[data-po-item]')].find(e=>e.dataset.poItem===id);line?.querySelector('input')?.focus();}
  function productAdder(host){
   const generation=++manualGeneration;clearTimeout(manualTimer);
@@ -177,7 +178,7 @@
     const sync=()=>{cases.setCustomValidity('');each.setCustomValidity('');cases.value=formatCases(item.each/item.pack);cases.title=item.each/item.pack<0.000001?'Less than 0.000001 cases; see the exact Each quantity.':'';each.value=item.each;cost.textContent=item.cost==null?'Cost needed':money(item.each*item.cost,item.currency||'USD');updateSummary();};sync();
     const change=(input,isCases)=>{const value=Number(input.value),units=isCases?Math.round(value*item.pack):value;if(input.value===''||!Number.isSafeInteger(units)||units<0||units>100000000){input.setCustomValidity('Enter a nonnegative whole quantity.');input.reportValidity();return false;}input.setCustomValidity('');markInitialized();if(units===0){basket.delete(item.id);basketView();return true;}item.each=units;persistBasket();sync();syncPoRows();return true;};
     cases.onchange=()=>{if(change(cases,true))commitPoEdit();};each.onchange=()=>{if(change(each,false))commitPoEdit();};
-    const remove=text('button','Remove');remove.type='button';remove.className='rp-text-button';remove.setAttribute('aria-label','Remove '+item.name);remove.onclick=()=>{markInitialized();basket.delete(item.id);basketView();dirty=true;commitPoEdit();};line.append(remove);host.append(line);
+    const remove=text('button','');remove.type='button';remove.className='list-remove-action';remove.title='Remove '+item.name+' from suggested PO';remove.setAttribute('aria-label','Remove '+item.name+' from suggested PO');if(window.NextAiIcons?.create)remove.append(window.NextAiIcons.create('action:listRemove'));else{const art=document.createElement('img');art.src='/images/platform/actions/listRemove.svg';art.dataset.platformIcon='action:listRemove';art.alt='';remove.append(art);}remove.onclick=()=>{markInitialized();basket.delete(item.id);basketView();dirty=true;commitPoEdit();};line.append(remove);host.append(line);
    });
    updateSummary();host.append(summary);
   });
@@ -320,6 +321,6 @@
   }catch{enableRefresh('Sync now');return;}
   setTimeout(checkForecast,2000);
  }
- const ready=()=>{const prepared=$('[data-forecast-time]');if(prepared){const date=new Date(prepared.dateTime);if(Number.isFinite(date.getTime()))prepared.textContent='Prepared '+new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(date);}openAll();restoreView();initializePoView();if(forecastRoot?.dataset.forecastPending==='true'&&forecastRoot.dataset.forecastFailed!=='true')setTimeout(checkForecast,2000);};
+ const ready=()=>{const prepared=$('[data-forecast-time]');if(prepared){const date=new Date(prepared.dateTime);if(Number.isFinite(date.getTime())){prepared.textContent='Prepared '+(window.NextAiTableComposition?.formatInstant(prepared.dateTime)||new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(date));prepared.title=prepared.dateTime;}}openAll();restoreView();initializePoView();if(forecastRoot?.dataset.forecastPending==='true'&&forecastRoot.dataset.forecastFailed!=='true')setTimeout(checkForecast,2000);};
  if(document.readyState==='complete')ready();else window.addEventListener('load',ready,{once:true});
 })();

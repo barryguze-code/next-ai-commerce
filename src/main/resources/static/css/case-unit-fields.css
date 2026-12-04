@@ -1,0 +1,10 @@
+.case-unit-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px;min-width:0}
+.case-unit-label{display:grid;gap:4px;min-width:0;font-family:inherit;font-size:.72rem;font-weight:500;color:var(--muted)}
+.case-unit-label .case-unit-input{display:block;box-sizing:border-box;width:100%;min-width:0;height:36px;min-height:36px;margin:0;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface,var(--white));color:var(--ink);font-family:inherit;font-size:.85rem;font-weight:400}
+
+/* Shared remove-from-list action; its existing handlers decide what is removed. */
+body.app-page .list-remove-action{display:inline-grid;place-items:center;flex:none;box-sizing:border-box;width:36px;height:36px;min-height:36px;padding:6px;margin:0;border:0;border-radius:9px;background:transparent;color:var(--ink);cursor:pointer;align-self:end}
+body.app-page .list-remove-action>img{width:24px;height:24px;object-fit:contain}
+body.app-page .list-remove-action:hover:not(:disabled){background:var(--ui-action-soft,var(--white))}
+body.app-page .list-remove-action:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+body.app-page .list-remove-action:disabled{opacity:.4;cursor:default}

@@ -34,21 +34,24 @@ public class ReceivingController {
     private final CatalogImportService files; private final ReceivingIntakeService intake;
     private CollaborationRepository collaboration;
     private ReceivingWorkflowRepository workflow;
+    @Autowired(required=false) private ReceivingWarehouses warehouseDestinations;
     public ReceivingController(ReceivingRepository receiving,CatalogRepository catalog,CatalogImportService files,
             ReceivingIntakeService intake){this.receiving=receiving;this.catalog=catalog;this.files=files;this.intake=intake;}
     @Autowired(required=false) void configureCollaboration(CollaborationRepository repository){this.collaboration=repository;}
     @Autowired void configureWorkflow(ReceivingWorkflowRepository repository){this.workflow=repository;}
 
     String index(Authentication auth,HttpSession session,Model model){return index(auth,session,model,"",0,25);}
+    String index(Authentication auth,HttpSession session,Model model,String q,int page,int size){return index(auth,session,model,q,page,size,null);}
     @GetMapping("/app/receiving") String index(Authentication auth,HttpSession session,Model model,
-            @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue=com.nextaicommerce.platform.web.TablePaging.DEFAULT_PARAMETER) int size){
+            @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue=com.nextaicommerce.platform.web.TablePaging.DEFAULT_PARAMETER) int size,@RequestParam(required=false) UUID warehouseId){
         if(!(session.getAttribute("selectedTenantId") instanceof UUID))return "redirect:/app/select-account";
         UUID tenant=tenant(session); base(auth,session,model);
         try {
-            var documents=workflow==null?new ReceivingWorkflowRepository.DocumentPage(List.of(),0,0,25):workflow.documentPage(tenant,q,page,com.nextaicommerce.platform.web.TablePaging.size(size));
+            var documents=workflow==null?new ReceivingWorkflowRepository.DocumentPage(List.of(),0,0,25):workflow.documentPage(tenant,q,page,com.nextaicommerce.platform.web.TablePaging.size(size),warehouseId);
             model.addAttribute("sessions",workflow==null?receiving.sessions(tenant):documents.items());
             model.addAttribute("workDocuments",documents.items());model.addAttribute("documentPage",documents);
             model.addAttribute("query",q);model.addAttribute("receivingTenantId",tenant);
+            if(warehouseDestinations!=null)ReceivingWarehouseModels.add(model,tenant,documents.items(),warehouseId,warehouseDestinations,catalog,false);
             model.addAttribute("threadsByShipment",collaboration==null?java.util.Map.of():collaboration.openSubjectSummaries(
                 tenant,"SHIPMENT",documents.items().stream().map(document->document.sessionId().toString()).distinct().toList(),auth.getName()));
             model.addAttribute("vendors",catalog.listVendorChoices(tenant));
@@ -80,18 +83,19 @@ public class ReceivingController {
             RedirectAttributes redirect) {
         return startMappedWithDocument(auth,session,vendorId,documentType,currency,reference,freightAmount,dutyImportAmount,otherSharedCost,uploadFiles,null,redirect);
     }
+    String startMappedWithDocument(Authentication auth,HttpSession session,String vendorId,String documentType,String currency,String reference,String freightAmount,String dutyImportAmount,String otherSharedCost,List<MultipartFile> uploadFiles,String columnMapping,RedirectAttributes redirect){return startMappedWithDocument(auth,session,vendorId,documentType,currency,reference,freightAmount,dutyImportAmount,otherSharedCost,uploadFiles,columnMapping,redirect,null);}
     @PostMapping("/app/receiving/start") String startMappedWithDocument(Authentication auth,HttpSession session,
             @RequestParam(required=false) String vendorId,@RequestParam(defaultValue="INVOICE") String documentType,
             @RequestParam(defaultValue="USD") String currency,@RequestParam(required=false) String reference,
             @RequestParam(defaultValue="0") String freightAmount,@RequestParam(defaultValue="0") String dutyImportAmount,
             @RequestParam(defaultValue="0") String otherSharedCost,@RequestParam(value="files",required=false) List<MultipartFile> uploadFiles,
-            @RequestParam(required=false) String columnMapping,RedirectAttributes redirect) {
+            @RequestParam(required=false) String columnMapping,RedirectAttributes redirect,@RequestParam(required=false) UUID warehouseId) {
         try {
             UUID tenant=tenant(session); UUID selectedVendor=vendor(vendorId);
             List<ReceivingIntakeService.IntakeDocument> documents=parseDocuments(uploadFiles,columnMapping);
-            UUID id=intake.start(tenant,auth.getName(),selectedVendor,documentType,currency,reference,
+            UUID id=intake.startInWarehouse(tenant,auth.getName(),selectedVendor,documentType,currency,reference,
                 money(freightAmount,"freight"),money(dutyImportAmount,"duty / import"),
-                money(otherSharedCost,"other landed costs"),documents);
+                money(otherSharedCost,"other landed costs"),documents,warehouseId);
             redirect.addFlashAttribute("catalogSuccess",documentMessage(documents.size(),"uploaded")+" Review the receiving plan below.");
             log.info("Receiving session {} created tenantId={} vendorId={} documents={}",id,tenant,selectedVendor,documents.size());
             return "redirect:/app/receiving/"+id;

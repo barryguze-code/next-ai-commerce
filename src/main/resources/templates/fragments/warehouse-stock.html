@@ -1,0 +1,3 @@
+<!doctype html><html xmlns:th="http://www.thymeleaf.org"><body>
+<small th:fragment="summary(stock)" th:if="${stock != null and !stock.lines.?[onHand.signum() > 0].isEmpty()}" class="cell-note warehouse-stock-summary" th:text="${#strings.setJoin(#sets.toSet(stock.lines.?[onHand.signum() > 0].![warehouseName]), ' · ')}">Warehouse</small>
+</body></html>

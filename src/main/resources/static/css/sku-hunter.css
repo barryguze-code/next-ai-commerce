@@ -39,3 +39,13 @@
 .sku-hunter-workspace .hunter-parent-label{flex:0 0 auto;white-space:nowrap}
 
 .sku-hunter-workspace .status-badge:not(.active){background:var(--white);color:var(--muted);border:1px solid var(--line);box-sizing:border-box}
+
+[data-hunter-upload] fieldset{border:0;padding:0;margin:0;min-width:0}
+/* Keep completion controls inside the existing file dialog's shrinkable grid. */
+[data-hunter-file-host]:has([data-hunter-upload]){grid-template-columns:minmax(0,1fr);min-width:0}
+[data-hunter-file-host]:has([data-hunter-upload])>section{min-width:0;max-width:100%}
+[data-hunter-upload],[data-upload-content],[data-hunter-upload] form,[data-hunter-upload] details,[data-hunter-upload] fieldset{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+[data-hunter-upload].credential-fields,[data-hunter-upload] .credential-fields{grid-template-columns:minmax(0,1fr)}
+[data-hunter-upload] label,[data-hunter-upload] .form-pair{min-width:0;max-width:100%}
+[data-hunter-upload] input,[data-hunter-upload] select,[data-hunter-upload] textarea{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+[data-hunter-upload] legend,[data-hunter-upload] h5,[data-hunter-upload] p,[data-hunter-upload] summary,[data-hunter-file-host]:has([data-hunter-upload])>section>h3{max-width:100%;white-space:normal;overflow-wrap:anywhere}

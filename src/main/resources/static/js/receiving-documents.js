@@ -1,7 +1,7 @@
 (()=>{
 const button=document.querySelector('[data-open-selected]'),count=document.querySelector('[data-selected-count]');
 if(!button)return;
-const key='receiving-selection:'+(document.querySelector('.rw-selection-bar')?.dataset.selectionAccount||'current-view');
+const key='receiving-selection:'+(document.querySelector('.rw-selection-bar')?.dataset.selectionAccount||'current-view')+':'+(document.querySelector('.rw-selection-bar')?.dataset.selectionWarehouse||'unassigned');
 let selected;try{selected=new Set(JSON.parse(sessionStorage.getItem(key)||'[]'));}catch(_){selected=new Set();}
 document.querySelectorAll('[data-source-select]').forEach(input=>{if(input.disabled)selected.delete(input.value);input.checked=!input.disabled&&selected.has(input.value);});
 function update(){
@@ -56,7 +56,7 @@ document.addEventListener('change',event=>{
   if(input.checked)selected.add(input.value);else selected.delete(input.value);
   update();
 });
-button.onclick=()=>window.location.assign(selected.size?'/app/receiving/work?'+new URLSearchParams({documents:[...selected].join(',')}):'/app/receiving/work/all');
+button.onclick=()=>{const params=new URLSearchParams();const warehouseId=document.querySelector('.rw-selection-bar')?.dataset.selectionWarehouse;if(warehouseId)params.set('warehouseId',warehouseId);if(selected.size)params.set('documents',[...selected].join(','));window.location.assign((selected.size?'/app/receiving/work':'/app/receiving/work/all')+(params.size?'?'+params:''));};
 // These controls move into a shared menu that stops event bubbling. Keep their handlers attached.
 document.querySelectorAll('[data-open-selection]').forEach(action=>action.addEventListener('click',()=>button.click()));
 })();

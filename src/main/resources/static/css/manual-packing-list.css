@@ -1,0 +1,23 @@
+#manual-packing-list-dialog fieldset{border:0;padding:0;margin:0;min-width:0}
+#manual-packing-list-dialog .dialog-body,#manual-packing-list-dialog .credential-fields{min-width:0;overflow-wrap:anywhere}
+
+#manual-packing-list-dialog .manual-file-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#manual-packing-list-dialog .manual-file-products{display:grid;gap:10px;min-width:0}
+#manual-packing-list-dialog .manual-product-line{display:grid;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+#manual-packing-list-dialog [aria-pressed=true]{border-color:var(--blue);background:var(--ui-action-soft,var(--sky))}
+
+#manual-packing-list-dialog .manual-product-identity{display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:0;margin-bottom:8px}
+
+/* The existing product identity and quantity pair share one compact row. */
+#manual-packing-list-dialog .manual-product-main{display:grid;grid-template-columns:minmax(0,1fr) 168px 36px;gap:12px;align-items:center;min-width:0}
+#manual-packing-list-dialog .manual-product-main .manual-product-identity{margin:0;min-width:0}
+#manual-packing-list-dialog .manual-product-main .case-unit-pair{min-width:0}
+#manual-packing-list-dialog [data-manual-vendor-info]{margin:0;color:var(--ink);font-weight:400}
+@media(max-width:520px){#manual-packing-list-dialog .manual-product-main{grid-template-columns:minmax(0,1fr) 36px}#manual-packing-list-dialog .manual-product-identity{grid-column:1/-1}}
+
+#manual-packing-list-dialog .manual-product-line>.cell-note:empty{display:none}
+#manual-packing-list-dialog button.manual-case-basis{display:block;width:auto;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:none;color:var(--blue);font:inherit;font-size:var(--ui-meta,12px);font-weight:400;text-align:left;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+#manual-packing-list-dialog .manual-case-editor{min-width:0;max-width:100%;display:grid;gap:6px}
+#manual-packing-list-dialog .manual-case-editor[hidden],#manual-packing-list-dialog .manual-case-basis[hidden]{display:none}
+#manual-packing-list-dialog .manual-case-editor input{width:100%;max-width:130px;box-sizing:border-box}
+#manual-packing-list-dialog .manual-case-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

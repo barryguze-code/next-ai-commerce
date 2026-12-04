@@ -179,7 +179,7 @@ h1, h2, h3, .brand-message h1 {font-family:-apple-system,BlinkMacSystemFont,"SF 
 @media(max-width:760px){.workspace{padding:0 16px 32px}.workspace-header{min-height:88px}.workspace h1{font-size:1.5625rem}.header-actions,.context-menu,.context-switcher{width:100%}.context-switcher{min-width:0}.context-copy small{max-width:none}.context-popover{position:fixed;left:12px;right:12px;top:82px;width:auto;max-height:calc(100vh - 96px)}.context-account-button strong,.context-stores strong{font-size:0.8125rem}.context-account-button small,.context-stores small{font-size:0.6875rem}.context-stores{margin-left:34px}.profile-chip{display:none}}
 
 /* User-selected dark appearance */
-html[data-theme="dark"]{--ink:#e8edf5;--muted:#9ba8b8;--line:#2b394a;--white:#151f2c;--bg:#0d1622;--sky:#192c45;--blue:#69a1ff;--green:#55c99a;--amber:#e4a14f}
+html[data-theme="dark"]{--surface:var(--white);--text:var(--ink);--border:var(--line);--ink:#e8edf5;--muted:#9ba8b8;--line:#2b394a;--white:#151f2c;--bg:#0d1622;--sky:#192c45;--blue:#69a1ff;--green:#55c99a;--amber:#e4a14f}
 html[data-theme="dark"] body{background:#0d1622;color:var(--ink)}
 html[data-theme="dark"] .workspace-header{border-bottom-color:#243243}
 html[data-theme="dark"] .data-card,

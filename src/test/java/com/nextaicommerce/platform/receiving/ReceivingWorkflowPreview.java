@@ -54,7 +54,7 @@ public class ReceivingWorkflowPreview {
                     for(String part:new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8).split("&")){
                         var pair=part.split("=",2);if(pair.length==2)values.put(URLDecoder.decode(pair[0],StandardCharsets.UTF_8),URLDecoder.decode(pair[1],StandardCharsets.UTF_8));
                     }
-                    var result=controller.addLocation(values.get("code"),values.get("name"),auth,session);status=result.getStatusCode().value();content=json.writeValueAsBytes(result.getBody());type="application/json";
+                    var result=controller.addLocation(values.get("code"),values.get("name"),values.get("warehouseId")==null?null:UUID.fromString(values.get("warehouseId")),auth,session);status=result.getStatusCode().value();content=json.writeValueAsBytes(result.getBody());type="application/json";
                 }else if(path.equals("/app/receiving/work/expiration-status")){
                     String raw=exchange.getRequestURI().getRawQuery();
                     content=json.writeValueAsBytes(controller.expirationStatus(raw==null||raw.isBlank()?null:java.time.LocalDate.parse(URLDecoder.decode(raw.split("=",2)[1],StandardCharsets.UTF_8)),session));type="application/json";

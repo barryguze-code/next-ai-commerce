@@ -21,7 +21,7 @@ class ReplenishmentActivationTest {
    context.registerBean(CatalogRepository.class,()->mock(CatalogRepository.class));
    context.registerBean(com.nextaicommerce.platform.orders.SkuRefundHistory.class,()->mock(com.nextaicommerce.platform.orders.SkuRefundHistory.class));
    context.registerBean(ObjectMapper.class,()->new ObjectMapper());
-   context.register(ReplenishmentDataLoader.class,ReplenishmentSuggestions.class,ReplenishmentDraftController.class);
+   context.register(ReplenishmentDataLoader.class,ReplenishmentSuggestions.class,ReplenishmentDraftController.class,ReplenishmentOtherProducts.class);
    context.refresh();
    assertThat(context.getEnvironment().getActiveProfiles()).doesNotContain("local");
    assertThat(context.getBean(ReplenishmentDraftController.class)).isNotNull();

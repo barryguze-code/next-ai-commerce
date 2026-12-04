@@ -143,6 +143,7 @@ class ReceivingControllerTest {
     private static class StubIntake extends ReceivingIntakeService {
         final UUID sessionId=UUID.randomUUID();UUID vendorId;List<IntakeDocument> documents=List.of();
         StubIntake(){super(null);}
+        @Override public UUID startInWarehouse(UUID tenantId,String actorEmail,UUID vendorId,String documentType,String currency,String reference,BigDecimal freight,BigDecimal duty,BigDecimal other,List<IntakeDocument> documents,UUID warehouseId){return start(tenantId,actorEmail,vendorId,documentType,currency,reference,freight,duty,other,documents);}
         @Override public UUID start(UUID tenantId,String actorEmail,UUID vendorId,String documentType,
                 String currency,String reference,BigDecimal freight,BigDecimal duty,BigDecimal other,
                 List<IntakeDocument> documents){this.vendorId=vendorId;this.documents=documents;return sessionId;}

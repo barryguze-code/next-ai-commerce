@@ -212,7 +212,9 @@ public class ReceivingWorkflowRepository {
     @Transactional(readOnly=true)
     public List<Document> documents(UUID tenant){return documents(tenant,List.of());}
     @Transactional(readOnly=true)
-    public DocumentPage documentPage(UUID tenant,String query,int requestedPage,int requestedSize){
+    public DocumentPage documentPage(UUID tenant,String query,int requestedPage,int requestedSize){return documentPage(tenant,query,requestedPage,requestedSize,null);}
+    @Transactional(readOnly=true)
+    public DocumentPage documentPage(UUID tenant,String query,int requestedPage,int requestedSize,UUID warehouseId){
         tenant(tenant);int size=List.of(25,50,100).contains(requestedSize)?requestedSize:25;
         String q=Objects.toString(query,"").trim();if(q.length()>200)q=q.substring(0,200);
         String from="""
@@ -224,7 +226,12 @@ public class ReceivingWorkflowRepository {
                   WHERE line.tenant_id=d.tenant_id AND line.receiving_document_id=d.id
                     AND line.vendor_item_code ILIKE '%'||:query||'%'))
             """;
-        Map<String,Object> args=new HashMap<>(Map.of("tenant",tenant,"query",q,"size",size));
+        if(warehouseId!=null)from+="""
+          AND (d.warehouse_id=:warehouse OR (d.warehouse_id IS NULL AND (
+           NOT EXISTS(SELECT 1 FROM receiving_line_receipts r JOIN purchase_order_items i ON i.tenant_id=r.tenant_id AND i.id=r.purchase_order_item_id JOIN purchase_orders p ON p.tenant_id=i.tenant_id AND p.id=i.purchase_order_id WHERE r.tenant_id=d.tenant_id AND p.receiving_document_id=d.id)
+           OR EXISTS(SELECT 1 FROM receiving_line_receipts r JOIN purchase_order_items i ON i.tenant_id=r.tenant_id AND i.id=r.purchase_order_item_id JOIN purchase_orders p ON p.tenant_id=i.tenant_id AND p.id=i.purchase_order_id JOIN warehouse_locations l ON l.tenant_id=r.tenant_id AND l.id=r.location_id WHERE r.tenant_id=d.tenant_id AND p.receiving_document_id=d.id AND l.warehouse_id=:warehouse))))
+          """;
+        Map<String,Object> args=new HashMap<>(Map.of("tenant",tenant,"query",q,"size",size));args.put("warehouse",warehouseId);
         long count=sql.queryForObject("SELECT count(*) "+from,args,Long.class);
         int page=Math.max(0,Math.min(requestedPage,(int)Math.max(0,(count-1)/size)));args.put("offset",page*size);
         var ids=sql.query("SELECT d.id "+from+" ORDER BY d.created_at DESC,d.id LIMIT :size OFFSET :offset",args,(rs,n)->rs.getObject(1,UUID.class));
@@ -540,7 +547,7 @@ public class ReceivingWorkflowRepository {
                 rs.getObject(9,UUID.class),rs.getString(10)):null,location,disposition,tenant,line);
         if(target==null)throw new IllegalArgumentException("This document or product is unavailable in this account.");
         if(target.closed())throw new IllegalArgumentException("This document is closed. Use an inventory adjustment.");
-        if(target.location()==null)throw new IllegalArgumentException("Choose an active inventory location.");
+        UUID receiptLocation=new ReceivingWarehouses(jdbc).requireLocation(tenant,target.document(),target.product(),location);
         boolean shortage="SHORT_SHIPPED".equals(disposition),overage="OVER_SHIPPED".equals(disposition);
         boolean physical=List.of("SELLABLE","SOON_EXPIRED","EXPIRED","OVER_SHIPPED").contains(disposition);
         if(physical&&(target.dateRequired()||List.of("SOON_EXPIRED","EXPIRED").contains(disposition))&&expiration==null)
@@ -557,7 +564,7 @@ public class ReceivingWorkflowRepository {
         Map<String,Object> args=new HashMap<>();
         args.put("tenant",tenant);args.put("line",line);args.put("document",target.document());args.put("session",target.session());
         args.put("product",target.product());args.put("sourceLine",target.sourceLine());args.put("vendor",target.vendor());
-        args.put("location",target.location());args.put("quantity",quantity);args.put("expiration",expiration);args.put("condition",disposition);
+        args.put("location",receiptLocation);args.put("quantity",quantity);args.put("expiration",expiration);args.put("condition",disposition);
         args.put("mainCondition",overage?"SELLABLE":disposition);args.put("mainQuantity",overage?target.remaining():quantity);
         args.put("overQuantity",overage?quantity.subtract(target.remaining()):BigDecimal.ZERO);
         args.put("received",shortage?BigDecimal.ZERO:quantity);args.put("missing",shortage?quantity:BigDecimal.ZERO);

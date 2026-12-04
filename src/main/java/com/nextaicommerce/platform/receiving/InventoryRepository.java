@@ -26,7 +26,14 @@ public class InventoryRepository {
             LocalDate expirationDate,BigDecimal quantity,BigDecimal reservedQuantity,BigDecimal unitCost,String currency,String flowRule,
             String plannedAction,String actionNotes,String costStatus,BigDecimal initiallyReceived,Instant firstReceivedAt,Instant lastMovementAt,
             UUID locationId,String locationCode,String locationName,String imageUrl,String vendorItemCode,
-            BigDecimal totalQuantity,BigDecimal totalReservedQuantity,int positionCount,String brand,String asin,BigDecimal unitsPerCase){
+            BigDecimal totalQuantity,BigDecimal totalReservedQuantity,int positionCount,String brand,String asin,BigDecimal unitsPerCase,BigDecimal unallocatedAccountDemand){
+        public InventoryView(UUID itemId,String productName,String accountSku,String identifier,
+            LocalDate expirationDate,BigDecimal quantity,BigDecimal reservedQuantity,BigDecimal unitCost,String currency,String flowRule,
+            String plannedAction,String actionNotes,String costStatus,BigDecimal initiallyReceived,Instant firstReceivedAt,Instant lastMovementAt,
+            UUID locationId,String locationCode,String locationName,String imageUrl,String vendorItemCode,
+            BigDecimal totalQuantity,BigDecimal totalReservedQuantity,int positionCount,String brand,String asin,BigDecimal unitsPerCase){this(itemId,productName,accountSku,identifier,expirationDate,quantity,reservedQuantity,unitCost,currency,flowRule,plannedAction,actionNotes,costStatus,initiallyReceived,firstReceivedAt,lastMovementAt,locationId,locationCode,locationName,imageUrl,vendorItemCode,totalQuantity,totalReservedQuantity,positionCount,brand,asin,unitsPerCase,BigDecimal.ZERO);}
+        public boolean accountDemandOnly(){return unallocatedAccountDemand!=null&&unallocatedAccountDemand.signum()>0;}
+
         public InventoryView(UUID itemId,String productName,String accountSku,String identifier,
                 LocalDate expirationDate,BigDecimal quantity,BigDecimal reservedQuantity,BigDecimal unitCost,String currency,String flowRule,
                 String plannedAction,String actionNotes,String costStatus,BigDecimal initiallyReceived,Instant firstReceivedAt,Instant lastMovementAt,
@@ -52,6 +59,22 @@ public class InventoryRepository {
             BigDecimal loose=quantity.remainder(unitsPerCase);
             return cases.stripTrailingZeros().toPlainString()+ (cases.compareTo(BigDecimal.ONE)==0?" case":" cases")
                 +(loose.signum()>0?" + "+loose.stripTrailingZeros().toPlainString()+" each":"");
+        }
+        public String onHandEachDisplay(){return exactEach(quantity);}
+        public String availableEachDisplay(){return exactEach(quantity.subtract(reservedQuantity).max(BigDecimal.ZERO));}
+        public String onHandCaseDetail(){return caseDetail(quantity);}
+        public String availableCaseDetail(){return caseDetail(quantity.subtract(reservedQuantity).max(BigDecimal.ZERO));}
+        public String caseBasisDisplay(){
+            if(!validCaseBasis())return "Set case size";
+            return unitsPerCase.compareTo(BigDecimal.ONE)==0?"1 unit":"1 case = "+unitsPerCase.stripTrailingZeros().toPlainString()+" units";
+        }
+        private boolean validCaseBasis(){return unitsPerCase!=null&&unitsPerCase.signum()>0&&unitsPerCase.stripTrailingZeros().scale()<=0;}
+        private static String exactEach(BigDecimal value){return value.stripTrailingZeros().toPlainString()+" each";}
+        private String caseDetail(BigDecimal value){
+            if(!validCaseBasis()||unitsPerCase.compareTo(BigDecimal.ONE)<=0||value.signum()<0)return null;
+            BigDecimal cases=value.divideToIntegralValue(unitsPerCase),loose=value.remainder(unitsPerCase);
+            return "("+cases.stripTrailingZeros().toPlainString()+(cases.compareTo(BigDecimal.ONE)==0?" case":" cases")
+                +(loose.signum()>0?" + "+loose.stripTrailingZeros().toPlainString()+" ea":"")+")";
         }
         public String onHandTitle(){
             return unitsPerCase!=null&&unitsPerCase.compareTo(BigDecimal.ONE)>0
@@ -392,7 +415,7 @@ public class InventoryRepository {
                    sum(position.quantity) OVER (PARTITION BY position.account_catalog_item_id) total_quantity,
                    sum(coalesce(reserved.quantity,0)+position.uncovered_demand) OVER (PARTITION BY position.account_catalog_item_id) total_reserved,
                    count(*) OVER (PARTITION BY position.account_catalog_item_id) position_count,
-                   product.brand,marketplace.asin,product.units_per_case
+                   product.brand,marketplace.asin,coalesce(item.replenishment_units_per_case,offer.units_per_case,product.units_per_case),position.uncovered_demand
             FROM display_positions position
             JOIN account_catalog_items item ON item.tenant_id=position.tenant_id AND item.id=position.account_catalog_item_id
             JOIN global_catalog_products product ON product.id=item.global_product_id
@@ -400,7 +423,8 @@ public class InventoryRepository {
             LEFT JOIN account_catalog_product_images uploaded ON uploaded.tenant_id=item.tenant_id AND uploaded.account_catalog_item_id=item.id
             LEFT JOIN LATERAL (SELECT identifier_value FROM global_product_identifiers gi
                 WHERE gi.global_product_id=product.id ORDER BY is_primary DESC,created_at LIMIT 1) identifier ON true
-            LEFT JOIN LATERAL (SELECT vendor_item_code,round(list_cost*(1-coalesce(discount_rate,0)/100),4) buying_cost,currency FROM vendor_catalog_offers current_offer
+            LEFT JOIN LATERAL (SELECT vendor_item_code,round(list_cost*(1-coalesce(discount_rate,0)/100),4) buying_cost,currency,pack.units_per_case FROM vendor_catalog_offers current_offer
+                LEFT JOIN global_product_packaging_versions pack ON pack.id=current_offer.packaging_version_id AND pack.global_product_id=item.global_product_id
                 WHERE current_offer.tenant_id=item.tenant_id AND current_offer.account_catalog_item_id=item.id
                   AND current_offer.effective_to IS NULL
                 ORDER BY current_offer.is_default DESC,current_offer.updated_at DESC LIMIT 1) offer ON true
@@ -434,7 +458,7 @@ public class InventoryRepository {
                 rs.getString(11),rs.getString(12),rs.getString(13),rs.getBigDecimal(14),
                 rs.getTimestamp(15)==null?null:rs.getTimestamp(15).toInstant(),rs.getTimestamp(16)==null?null:rs.getTimestamp(16).toInstant(),
                 rs.getObject(17,UUID.class),rs.getString(18),rs.getString(19),rs.getString(20),rs.getString(21),
-                rs.getBigDecimal(22),rs.getBigDecimal(23),rs.getInt(24),rs.getString(25),rs.getString(26),rs.getBigDecimal(27)),tenantId,tenantId,filter,filter,tenantId,filter,filter,tenantId,filter,filter);
+                rs.getBigDecimal(22),rs.getBigDecimal(23),rs.getInt(24),rs.getString(25),rs.getString(26),rs.getBigDecimal(27),rs.getBigDecimal(28)),tenantId,tenantId,filter,filter,tenantId,filter,filter,tenantId,filter,filter);
     }
 
     @Transactional(readOnly=true)
@@ -677,39 +701,7 @@ public class InventoryRepository {
     @Transactional
     public void receiveUninvoicedItem(UUID tenantId,String actorEmail,UUID itemId,BigDecimal quantity,
             LocalDate expirationDate,UUID locationId,String notes){
-        ExpirationDates.requireSupported(expirationDate);
-        jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenantId.toString());
-        lockStockCorrection(tenantId);
-        if(itemId==null)throw new IllegalArgumentException("Choose a product from the account catalogue.");
-        if(quantity==null||quantity.signum()<=0||quantity.stripTrailingZeros().scale()>0)
-            throw new IllegalArgumentException("Enter a positive whole number of eaches received.");
-        ProductReceiptTarget target=jdbc.query("""
-            SELECT product.requires_expiration_date,coalesce(offer.currency,'USD'),offer.buying_cost
-            FROM account_catalog_items item
-            JOIN global_catalog_products product ON product.id=item.global_product_id
-            LEFT JOIN LATERAL (
-                SELECT currency,round(list_cost*(1-coalesce(discount_rate,0)/100),4) buying_cost FROM vendor_catalog_offers current_offer
-                WHERE current_offer.tenant_id=item.tenant_id
-                  AND current_offer.account_catalog_item_id=item.id
-                  AND current_offer.effective_to IS NULL
-                ORDER BY current_offer.is_default DESC,current_offer.updated_at DESC LIMIT 1
-            ) offer ON true
-            WHERE item.tenant_id=? AND item.id=? AND item.status='ACTIVE'
-            """,rs->rs.next()?new ProductReceiptTarget(rs.getBoolean(1),rs.getString(2),rs.getBigDecimal(3)):null,tenantId,itemId);
-        if(target==null)throw new IllegalArgumentException("This account catalogue product is no longer active.");
-        if(target.expirationRequired()&&expirationDate==null)
-            throw new IllegalArgumentException("Enter the expiration date required for this product.");
-        UUID resolvedLocation=resolveItemLocation(tenantId,itemId,locationId);
-        UUID sourceId=UUID.randomUUID();
-        jdbc.update("""
-            INSERT INTO inventory_ledger_entries (tenant_id,account_catalog_item_id,location_id,entry_type,quantity,
-                expiration_date,unit_cost,currency,source_type,source_id,occurred_at,idempotency_key,
-                notes,created_by,cost_status)
-            VALUES (?,?,?,'RECEIPT',?,?,?,?, 'MANUAL',?,now(),?,
-                coalesce(?, 'Unexpected vendor item received without an invoice'),
-                (SELECT id FROM app_users WHERE lower(email)=lower(?)),'FINAL')
-            """,tenantId,itemId,resolvedLocation,quantity,expirationDate,target.unitCost(),target.currency(),sourceId,
-            "manual-uninvoiced-receipt:"+sourceId,clean(notes),actorEmail);
+        throw new IllegalArgumentException("Create a packing list first, then save its receipt in Receiving. No stock was changed.");
     }
 
     public void receiveUninvoicedItem(UUID tenantId,String actorEmail,UUID itemId,BigDecimal quantity,

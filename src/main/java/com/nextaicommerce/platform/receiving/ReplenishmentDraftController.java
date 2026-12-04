@@ -15,6 +15,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class ReplenishmentDraftController {
  private final com.nextaicommerce.platform.orders.SkuRefundHistory refunds;
  private final ReplenishmentSuggestions suggestions;
+ @org.springframework.beans.factory.annotation.Autowired private ReplenishmentOtherProducts otherProducts;
  private final com.nextaicommerce.platform.catalog.CatalogRepository catalog;
  public ReplenishmentDraftController(ReplenishmentSuggestions suggestions,com.nextaicommerce.platform.catalog.CatalogRepository catalog,com.nextaicommerce.platform.orders.SkuRefundHistory refunds){this.suggestions=suggestions;this.catalog=catalog;this.refunds=refunds;}
  @GetMapping("/app/inventory/replenishment")
@@ -24,19 +25,21 @@ public class ReplenishmentDraftController {
   model.addAttribute("basketScope",tenant+":"+auth.getName());
   var snapshot=suggestions.snapshot(tenant);suggestions.ensureFresh(tenant);String search=q.trim().toLowerCase(Locale.ROOT);
   var all=snapshot==null?List.<Map<String,Object>>of():snapshot.items();
-  String selected=Set.of("forecast","all","oos","low","healthy","overstock").contains(status)?status:"forecast";
-  var filtered=select(all,selected,search);
-  model.addAttribute("status",selected);model.addAttribute("forecastCount",all.stream().filter(r->((Number)r.get("cases")).longValue()>0).count());model.addAttribute("allCount",all.size());
+  String selected=Set.of("forecast","all","oos","low","healthy","overstock","other").contains(status)?status:"forecast";
+  var filtered=selected.equals("other")?List.<Map<String,Object>>of():select(all,selected,search);
   int pageSize=Set.of(25,50,100).contains(size)?size:25;
-  int current=Math.min(Math.max(0,page),Math.max(0,(filtered.size()-1)/pageSize)),start=current*pageSize;
-  var visible=filtered.subList(start,Math.min(start+pageSize,filtered.size()));
+  var catalogue=selected.equals("other")?otherProducts.read(tenant,all,search,page,pageSize):null;
+  long total=catalogue==null?filtered.size():catalogue.total();
+  model.addAttribute("status",selected);model.addAttribute("forecastCount",all.stream().filter(r->((Number)r.get("cases")).longValue()>0).count());model.addAttribute("allCount",all.size());model.addAttribute("otherCount",catalogue==null?otherProducts.count(tenant,all):catalogue.allCount());
+  int current=catalogue==null?Math.min(Math.max(0,page),Math.max(0,(filtered.size()-1)/pageSize)):catalogue.page(),start=current*pageSize;
+  var visible=catalogue==null?filtered.subList(start,Math.min(start+pageSize,filtered.size())):catalogue.rows();
   model.addAttribute("items",visible);
   model.addAttribute("productRefundHistory",refunds.productFourWeeks(tenant,visible.stream().map(row->(UUID)row.get("id")).toList()));
   var skuRefundHistory=new java.util.HashMap<String,String>();var grouped=new java.util.HashMap<UUID,java.util.Set<String>>();
   for(var item:visible)for(var raw:(java.util.List<?>)item.get("skus")){var sku=(java.util.Map<?,?>)raw;Object store=sku.get("connection_id");if(store instanceof UUID connection)grouped.computeIfAbsent(connection,k->new java.util.HashSet<>()).add((String)sku.get("sku"));}
   grouped.forEach((connection,keys)->refunds.fourWeeks(tenant,connection,keys).forEach((sku,value)->skuRefundHistory.put(connection+":"+sku,value)));model.addAttribute("skuRefundHistory",skuRefundHistory);
-  model.addAttribute("q",q);model.addAttribute("page",current);model.addAttribute("more",start+pageSize<filtered.size());
-  model.addAttribute("pageSize",pageSize);model.addAttribute("pageMax",Math.max(1,(filtered.size()+pageSize-1)/pageSize));
+  model.addAttribute("q",q);model.addAttribute("page",current);model.addAttribute("more",start+pageSize<total);
+  model.addAttribute("pageSize",pageSize);model.addAttribute("pageMax",Math.toIntExact(Math.max(1,(total+pageSize-1)/pageSize)));
   model.addAttribute("generatedAt",snapshot==null?null:snapshot.generatedAt());model.addAttribute("pending",snapshot==null||suggestions.pending(tenant)||snapshot!=suggestions.snapshot(tenant));
   model.addAttribute("forecastError",suggestions.error(tenant));
   model.addAttribute("configuration",suggestions.configuration(tenant));model.addAttribute("vendors",suggestions.vendors(tenant));
@@ -63,6 +66,7 @@ public class ReplenishmentDraftController {
   if(tenant==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
   var snapshot=suggestions.snapshot(tenant);
   if(snapshot==null)throw new ResponseStatusException(HttpStatus.CONFLICT,"Forecast is still being prepared");
+  if("other".equals(status))return org.springframework.http.ResponseEntity.ok().header("Content-Type","text/csv; charset=UTF-8").header("Content-Disposition","attachment; filename=\"replenishment-other-products.csv\"").body(csv(otherProducts.export(tenant,snapshot.items(),q)));
   String selected=Set.of("forecast","all","oos","low","healthy","overstock").contains(status)?status:"forecast";
   return org.springframework.http.ResponseEntity.ok().header("Content-Type","text/csv; charset=UTF-8")
    .header("Content-Disposition","attachment; filename=\"replenishment.csv\"")
@@ -73,7 +77,7 @@ public class ReplenishmentDraftController {
   for(var row:rows){
    var fields=new ArrayList<String>();
    for(String key:List.of("code","vendor_code","upc","cases","suggested_each")){
-    Object value=row.get(key);
+    Object value=Boolean.FALSE.equals(row.get("planning_available"))&&Set.of("cases","suggested_each").contains(key)?null:row.get(key);
     String text=value instanceof Number?new java.math.BigDecimal(value.toString()).stripTrailingZeros().toPlainString():Objects.toString(value,"");
     if(text.matches("(?s)^[\\s]*[=+@-].*")||text.startsWith("\t")||text.startsWith("\r"))text="'"+text;
     fields.add("\""+text.replace("\"","\"\"")+"\"");

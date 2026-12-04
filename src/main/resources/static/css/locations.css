@@ -41,3 +41,25 @@ html[data-theme="dark"] .location-directory{background:#101b27}html[data-theme="
 #warehouse-dialog .warehouse-save-control{display:inline-flex;align-items:center;border-radius:10px}
 #warehouse-dialog .warehouse-save-control[data-tooltip]>button:disabled{pointer-events:none}
 #warehouse-dialog .warehouse-save-control:focus-visible{outline:2px solid var(--blue,#2b6ce6);outline-offset:3px}
+
+/* CD warehouse editor: full-width directory above fields, never a half-empty split. */
+#warehouse-dialog .dialog-body.catalog-form{display:block}
+#warehouse-dialog .location-directory{margin-bottom:18px}
+#warehouse-dialog .location-directory-list{max-height:180px}
+#warehouse-dialog .location-create-panel{width:100%;box-sizing:border-box}
+#warehouse-dialog .form-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:600px){#warehouse-dialog .form-pair{grid-template-columns:minmax(0,1fr)}}
+#warehouse-directory>article{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px}
+#warehouse-directory>article>div:first-child{grid-column:1;min-width:0}
+#warehouse-directory>article>div:first-child strong{max-width:none;white-space:normal;overflow:visible;text-overflow:clip}
+#warehouse-directory>article>.location-status{grid-column:2;grid-row:1;width:max-content;justify-self:end}
+#warehouse-directory>article>.location-actions{grid-column:3;grid-row:1;justify-self:end}
+
+/* CD-reviewed removal/status states; preserve contrast in both themes. */
+#warehouse-directory .location-actions button:disabled{opacity:.45;cursor:not-allowed;color:var(--muted)}
+#warehouse-directory .location-status.inactive{background:var(--surface-muted,var(--surface));color:var(--muted);border:1px solid var(--line)}
+
+/* Keep the location safety notice readable without changing the light theme. */
+html[data-theme="dark"] .location-manager-dialog .import-safety{background:var(--white);border-color:var(--line);color:var(--ink)}
+html[data-theme="dark"] .location-manager-dialog .import-safety strong{color:var(--ink)}
+html[data-theme="dark"] .location-manager-dialog .import-safety span{color:var(--muted)}

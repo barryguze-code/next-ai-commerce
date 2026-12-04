@@ -214,3 +214,6 @@ html body.app-page .rp-toggle-row .rp-sku-toggle,html[data-theme=dark] body.app-
 /* Retain the zero-stock semantic color against the shared dark table ink rule. */
 html[data-theme=dark] .app-page .rp-sku-table .rp-sku-price.rp-oos-quantity{color:#c73542;background:#ffebed}
 html[data-theme=dark] .app-page .rp-sku-table .rp-sku-price+.cell-note{color:var(--muted,#9ba8b8);opacity:1}
+
+/* Existing dark action surface, never the pale light-theme fallback. */
+html[data-theme=dark] body.app-page .rp-po-action:hover:not(:disabled){background:var(--ui-action-soft)}

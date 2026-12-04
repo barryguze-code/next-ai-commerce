@@ -25,15 +25,17 @@ public class ReceivingWorkflowController {
     private final CatalogRepository catalog;
     @org.springframework.beans.factory.annotation.Autowired
     private com.nextaicommerce.platform.web.WorkspaceAccessRepository access;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private ReceivingWarehouses warehouseDestinations;
     void configureAccess(com.nextaicommerce.platform.web.WorkspaceAccessRepository access){this.access=access;}
     public ReceivingWorkflowController(ReceivingWorkflowRepository workflow,CatalogRepository catalog){
         this.workflow=workflow;this.catalog=catalog;
     }
+    String work(List<UUID> documents,Authentication auth,HttpSession session,Model model,RedirectAttributes redirect){return work(documents,auth,session,model,redirect,null);}
     @GetMapping("/app/receiving/work")
-    String work(@RequestParam List<UUID> documents,Authentication auth,HttpSession session,Model model,RedirectAttributes redirect){
+    String work(@RequestParam List<UUID> documents,Authentication auth,HttpSession session,Model model,RedirectAttributes redirect,@RequestParam(required=false,name="warehouseId") UUID warehouseId){
         if(!(session.getAttribute("selectedTenantId") instanceof UUID))return "redirect:/app/select-account";
         try{
-            var ids=selection(documents);var docs=workflow.documents(tenant(session),ids);
+            var ids=selection(documents);var docs=workflow.documents(tenant(session),ids);model.addAttribute("requestedWarehouse",warehouseId);
             if(docs.size()!=ids.size())throw new IllegalArgumentException("One of these documents is unavailable in this account. Choose the documents again.");
             if(ids.size()>1 && docs.stream().anyMatch(d -> d.closed() || d.outstanding().signum()<=0))
                 throw new IllegalArgumentException("A selected document is closed or fully received. Select only documents with outstanding quantities to receive together; review completed documents individually.");
@@ -47,23 +49,27 @@ public class ReceivingWorkflowController {
             return "receiving-work";
         }catch(IllegalArgumentException e){redirect.addFlashAttribute("catalogError",e.getMessage());return "redirect:/app/receiving";}
     }
+    String all(Authentication auth,HttpSession session,Model model,RedirectAttributes redirect){return all(auth,session,model,redirect,null);}
     @GetMapping("/app/receiving/work/all")
-    String all(Authentication auth,HttpSession session,Model model,RedirectAttributes redirect){
+    String all(Authentication auth,HttpSession session,Model model,RedirectAttributes redirect,@RequestParam(required=false,name="warehouseId") UUID warehouseId){
         if(!(session.getAttribute("selectedTenantId") instanceof UUID))return "redirect:/app/select-account";
         var docs=workflow.documents(tenant(session)).stream().filter(d->!d.closed()&&d.outstanding().signum()>0).toList();
+        if(warehouseDestinations!=null&&warehouseId!=null){var bindings=warehouseDestinations.bindings(tenant(session),docs.stream().map(ReceivingWorkflowRepository.Document::id).toList());var allowed=new HashSet<UUID>();bindings.stream().filter(b->b.warehouseId()==null||warehouseId.equals(b.warehouseId())).forEach(b->allowed.add(b.documentId()));docs=docs.stream().filter(d->allowed.contains(d.id())).toList();}
+        model.addAttribute("requestedWarehouse",warehouseId);
         if(docs.isEmpty()){redirect.addFlashAttribute("catalogSuccess","There are no open documents with quantities left to receive.");return "redirect:/app/receiving";}
         PageController.addTenantModel(session,model);PageController.addAccessModel(auth,model);
         var ids=docs.stream().map(ReceivingWorkflowRepository.Document::id).toList();
         model.addAttribute("workDocuments",docs);model.addAttribute("workLines",workflow.lines(tenant(session),ids));
         model.addAttribute("locations",catalog.listLocations(tenant(session)));model.addAttribute("lineDetails",workflow.lineDetails(tenant(session),ids));
         model.addAttribute("shelfPolicy",workflow.shelfLifePolicy(tenant(session)));model.addAttribute("allOpen",true);
-        receiptOptions(auth,session,model);
+        try{receiptOptions(auth,session,model);}catch(IllegalArgumentException e){redirect.addFlashAttribute("catalogError",e.getMessage());return "redirect:/app/receiving";}
         return "receiving-work";
     }
     private void receiptOptions(Authentication auth,HttpSession session,Model model){
         @SuppressWarnings("unchecked") var documents=(List<ReceivingWorkflowRepository.Document>)model.getAttribute("workDocuments");
         model.addAttribute("unshippedInformation",workflow.unshippedInformation(tenant(session),documents.stream().map(ReceivingWorkflowRepository.Document::id).toList()));
         model.addAttribute("canAddReceivingLocation",access!=null&&access.canOperateAccount(tenant(session),auth.getName()));
+        if(warehouseDestinations!=null)ReceivingWarehouseModels.add(model,tenant(session),documents,(UUID)model.getAttribute("requestedWarehouse"),warehouseDestinations,catalog,true);
         @SuppressWarnings("unchecked") var lines=(List<ReceivingWorkflowRepository.WorkLine>)model.getAttribute("workLines");
         model.addAttribute("workImages",catalog.pickerImages(tenant(session),lines.stream().map(ReceivingWorkflowRepository.WorkLine::productId).filter(Objects::nonNull).distinct().toList()));
     }
@@ -77,13 +83,14 @@ public class ReceivingWorkflowController {
         return workflow.expirationStatus(tenant(session),expiration);
     }
     @PostMapping("/app/receiving/work/locations") @ResponseBody
-    ResponseEntity<?> addLocation(@RequestParam String code,@RequestParam String name,Authentication auth,HttpSession session){
+    ResponseEntity<?> addLocation(@RequestParam String code,@RequestParam String name,@RequestParam UUID warehouseId,Authentication auth,HttpSession session){
         UUID tenant=tenant(session);
         if(access==null||!access.canOperateAccount(tenant,auth.getName()))
             return ResponseEntity.status(403).body(Map.of("message","Your role in this account does not allow adding locations."));
         try{
-            UUID id=catalog.addLocation(tenant,code,name);
-            return ResponseEntity.ok(Map.of("id",id,"locations",catalog.listLocations(tenant)));
+            if(warehouseId==null)throw new IllegalArgumentException("Choose the receiving warehouse before adding a location.");
+            UUID id=catalog.addLocation(tenant,code,name,warehouseId);
+            return ResponseEntity.ok(Map.of("id",id,"locations",catalog.listLocations(tenant).stream().filter(l->warehouseId.equals(l.warehouseId())).toList()));
         }catch(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("message",e.getMessage()));}
     }
     @GetMapping("/app/receiving/work/state")

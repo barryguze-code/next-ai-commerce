@@ -162,6 +162,7 @@ async function run(operation,target,data,el,after){
 }
 function receive(id,overage=false){
   const l=line(id);if(!l||l.closed||!canEdit)return;
+  if(state.warehouseSelectionRequired||state.warehouseAssignmentBlocked){message(state.warehouseAssignmentBlocked?'Historical warehouse assignments need review before further receiving.':'Choose the receiving warehouse above before saving receipts.');document.querySelector('[data-receiving-warehouse-form] select')?.focus();return;}
   if(receiptDrafts.has(id)&&Boolean(receiptDrafts.get(id).overage)!==overage){message('Finish or close the existing receipt draft before switching receiving mode.');return;}
   if(!l.productId)return addCatalogue(id);
   if(overage&&Number(l.remaining)>0){open('Receive overshipped items',l.product,label(doc(l.documentId)));body.innerHTML=note('Account for expected units first','Receive or resolve the remaining '+number(l.remaining)+' expected units before recording a separate zero-cost overage. Normal receiving also separates confirmed extra units at zero cost.');body.append(button('Receive expected units',()=>receive(id),'primary-button'));return;}
@@ -184,14 +185,14 @@ function receive(id,overage=false){
   const locations=state.locations.filter(v=>v.status==='ACTIVE').map(v=>'<option value="'+escape(v.id)+'"'+(v.id===l.locationId?' selected':'')+'>'+escape(v.code+' · '+v.name)+'</option>').join('');
   const exceptions=[['damaged','Damaged'],['shortShipped','Short shipped'],['wrongItem','Mispick']];
   const initial=overage?0:Math.max(0,Number(l.remaining)||0);let savedPack=Number(facts.catalogPack||pack);
-  const f=form('<fieldset class="rw-exception-fields rw-sellable"><legend>Sellable</legend><div class="rw-quantity-grid"><label>Cases<input name="cases" type="number" min="0" step="1" value="'+Math.floor(initial/pack)+'"></label><label>Units / case<input name="pack" type="number" min="1" max="100000" step="1" required value="'+pack+'"></label><label>Total units<input name="quantity" type="number" min="0" step="1" required value="'+initial+'"></label></div><small class="rw-muted" data-remainder="quantity"></small></fieldset>'+
+  const f=form('<fieldset class="rw-exception-fields rw-sellable"><legend>Sellable</legend><div class="rw-quantity-grid"><label class="case-unit-label">Cases<input class="case-unit-input" name="cases" type="number" min="0" step="1" value="'+Math.floor(initial/pack)+'"></label><label class="case-unit-label">Units / case<input class="case-unit-input" name="pack" type="number" min="1" max="100000" step="1" required value="'+pack+'"></label><label class="case-unit-label">Each<input class="case-unit-input" name="quantity" type="number" min="0" step="1" required value="'+initial+'"></label></div><small class="rw-muted" data-remainder="quantity"></small></fieldset>'+
     '<div><button class="secondary-button compact-button" type="button" data-update-pack disabled>Update catalogue case size</button><small class="rw-muted" data-pack-feedback role="status"></small></div>'+
     '<div class="rw-pair"><label>Expiration date<input name="expiration" type="date"></label><div class="rw-location-field"><label>Location<select name="locationId" required><option value="">Choose a location</option>'+locations+'</select></label>'+(document.querySelector('.receive-work').dataset.canAddLocation==='true'?'<button type="button" class="rw-add-location secondary-button" data-add-location aria-label="Add location" title="Add location">+</button>':'')+'</div></div>'+
     '<label class="rw-check"><input name="requiresExpiration" type="checkbox"'+(l.requiresExpiration?' checked':'')+'><span>Require expiration date when receiving this item<small>Saved to catalogue for future receipts.</small></span></label>'+
     '<p class="rw-status-badge" data-expiration-status role="status">No expiration date entered</p>'+
     '<div class="rw-exception-actions" aria-label="Receiving exceptions">'+exceptions.map(([key,title])=>'<button type="button" class="secondary-button compact-button" data-exception="'+key+'" aria-expanded="false" aria-controls="rw-'+key+'">'+title+'</button>').join('')+'</div>'+
-    exceptions.map(([key,title])=>'<fieldset id="rw-'+key+'" data-exception-fields="'+key+'" class="rw-exception-fields" hidden disabled><legend>'+title+'</legend><div class="rw-quantity-grid"><label>Cases<input name="'+key+'Cases" type="number" min="0" step="1" value="0"></label><label>Units / case<input data-exception-pack readonly value="'+pack+'" aria-label="'+title+' units per case"></label><label>Total units<input name="'+key+'" type="number" min="1" step="1" required value="0"></label></div><small class="rw-muted" data-remainder="'+key+'"></small><small class="rw-muted">'+(key==='shortShipped'?'Expected units that did not arrive.':'Separate from Sellable; not added to inventory.')+'</small></fieldset>').join('')+
-    '<p class="rw-quantity-preview" data-preview role="status"></p><button class="primary-button compact-button rw-primary-action" type="submit">Save receipt</button>',
+    exceptions.map(([key,title])=>'<fieldset id="rw-'+key+'" data-exception-fields="'+key+'" class="rw-exception-fields" hidden disabled><legend>'+title+'</legend><div class="rw-quantity-grid"><label class="case-unit-label">Cases<input class="case-unit-input" name="'+key+'Cases" type="number" min="0" step="1" value="0"></label><label class="case-unit-label">Units / case<input class="case-unit-input" data-exception-pack readonly value="'+pack+'" aria-label="'+title+' units per case"></label><label class="case-unit-label">Each<input class="case-unit-input" name="'+key+'" type="number" min="1" step="1" required value="0"></label></div><small class="rw-muted" data-remainder="'+key+'"></small><small class="rw-muted">'+(key==='shortShipped'?'Expected units that did not arrive.':'Separate from Sellable; not added to inventory.')+'</small></fieldset>').join('')+
+    '<p class="rw-muted" data-location-required role="status" hidden></p><p class="rw-quantity-preview" data-preview role="status"></p><button class="primary-button compact-button rw-primary-action" type="submit">Save receipt</button>',
     async (f,requestId)=>{
       const batches=[{quantity:Number(f.elements.quantity.value),expiration:f.elements.expiration.value||null},...extraBatches.map(row=>({quantity:Number(row.querySelector('[data-batch-quantity]').value),expiration:row.querySelector('[data-batch-date]').value||null}))];
       const extra=Math.max(0,batches.reduce((sum,b)=>sum+b.quantity,0)+amount('damaged')+amount('wrongItem')-Number(l.remaining));
@@ -224,7 +225,7 @@ function receive(id,overage=false){
   f.addEventListener('input',event=>{if(event.target===f.elements.pack||event.target.matches('[data-exception-pack]'))packButton.dataset.value=event.target.value;});
   function insertBatch(values={}){
     const key=++batchSequence,row=document.createElement('div');row.className='rw-expiration-batch';
-    row.innerHTML='<div class="rw-quantity-grid"><label>Cases<input data-batch-cases type="number" min="0" step="1" value="0"></label><label>Units / case<input data-exception-pack readonly value="'+escape(f.elements.pack.value)+'"></label><label>Total units<input name="batchQuantity'+key+'" data-batch-quantity type="number" min="0" step="1" required value="0"></label></div><small data-batch-remainder></small><label>Expiration date<input name="batchDate'+key+'" data-batch-date type="date"></label>';
+    row.innerHTML='<div class="rw-quantity-grid"><label class="case-unit-label">Cases<input class="case-unit-input" data-batch-cases type="number" min="0" step="1" value="0"></label><label class="case-unit-label">Units / case<input class="case-unit-input" data-exception-pack readonly value="'+escape(f.elements.pack.value)+'"></label><label class="case-unit-label">Each<input class="case-unit-input" name="batchQuantity'+key+'" data-batch-quantity type="number" min="0" step="1" required value="0"></label></div><small data-batch-remainder></small><label>Expiration date<input name="batchDate'+key+'" data-batch-date type="date"></label>';
     row.querySelector('[data-batch-quantity]').value=values.quantity??0;row.querySelector('[data-batch-date]').value=values.expiration||'';
     const total=row.querySelector('[data-batch-quantity]'),cases=row.querySelector('[data-batch-cases]');total.readOnly=true;cases.value=values.cases??Math.floor(Number(values.quantity||0)/Number(f.elements.pack.value));
     const size=row.querySelector('[data-exception-pack]');editablePack(size,'batchPack'+key);size.value=values.pack??f.elements.pack.value;
@@ -247,7 +248,11 @@ function receive(id,overage=false){
     const proposedPack=Number(packButton.dataset.value);packButton.disabled=busy||proposedPack===savedPack||!Number.isInteger(proposedPack)||proposedPack<1||proposedPack>100000;
     f.querySelector('[data-preview]').dataset.tone=error?'danger':'neutral';
     const quantities=[physical,damaged,wrong,missing],valid=!error&&quantities.every(q=>Number.isFinite(q)&&q>=0&&Number.isInteger(q));
-    saveReceipt.disabled=busy||!valid||Boolean(f.dataset.saved);
+    const missingLocation=physical>0&&!f.elements.locationId.value;
+    const locationFeedback=f.querySelector('[data-location-required]');
+    locationFeedback.hidden=!missingLocation;
+    locationFeedback.textContent=state.locations.some(v=>v.status==='ACTIVE')?'Choose a storage location before saving this receipt.':'Add a storage location in the receiving warehouse before saving this receipt.';
+    saveReceipt.disabled=busy||!valid||missingLocation||Boolean(f.dataset.saved);
     const tone=!valid||damaged+wrong+missing>0?'invalid':extra>0?'partial':remaining===0?'complete':'partial';
     delete summary.dataset.receiptProgress;
     summary.querySelector('[data-summary-remaining]').textContent=number(remaining)+' each remaining';
@@ -281,7 +286,7 @@ function receive(id,overage=false){
   f.querySelector('[data-add-location]')?.addEventListener('click',()=>quickLocation(f));
   f.querySelector('[data-update-pack]').onclick=async()=>{const packValue=Number(packButton.dataset.value),feedback=f.querySelector('[data-pack-feedback]');if(packButton.disabled||busy)return;if(!await confirmReceiving('Update catalogue case size?', 'Change the shared catalogue from '+number(savedPack)+' to '+number(packValue)+' units per case? Future receipts will use this size, including other accounts using this product. Existing invoice and receipt quantities stay unchanged.', 'Update catalogue'))return;await run('case-pack',id,{requestId:crypto.randomUUID(),unitsPerCase:packValue},f,()=>{savedPack=packValue;feedback.textContent='Shared catalogue case pack updated to '+number(savedPack)+'. Receipt quantities unchanged.';preview();});preview();};
   f.addEventListener('input',()=>{syncCases('quantity','cases');exceptions.forEach(([key])=>syncCases(key,key+'Cases'));});
-  f.addEventListener('input',preview);preview();body.append(f);
+  f.addEventListener('input',preview);f.elements.locationId.addEventListener('change',preview);preview();body.append(f);
   let selectedTab='sellable';
   const tabs=f.querySelector('.rw-exception-actions');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Receiving outcomes');
   const mainTab=button('Sellable',()=>selectTab('sellable'));mainTab.dataset.exception='sellable';tabs.prepend(mainTab);f.prepend(tabs);
@@ -322,12 +327,23 @@ function quickLocation(receiptForm){
   const modal=document.getElementById('location-dialog'),locationForm=modal.querySelector('form');
   const created=event=>{const result=event.detail;if(!state.locations.some(l=>l.id===result.id))state.locations.push({...result,status:'ACTIVE'});receiptForm.elements.locationId.value=result.id;receiptForm.elements.locationId.dispatchEvent(new Event('change',{bubbles:true}));modal.close();};
   modal.addEventListener('location:created',created);modal.addEventListener('close',()=>modal.removeEventListener('location:created',created),{once:true});
-  locationForm.reset();locationForm.querySelector('[data-location-feedback]').hidden=true;modal.showModal();locationForm.elements.code.focus();
+  locationForm.reset();
+  if(!state.warehouseId){modal.removeEventListener('location:created',created);return;}
+  if(locationForm.elements.warehouseId){locationForm.elements.warehouseId.value=state.warehouseId;locationForm.elements.warehouseId.addEventListener('change',()=>{locationForm.elements.warehouseId.value=state.warehouseId;},{once:true});}
+  const warehouseChoice=locationForm.elements.warehouseId;
+  const warehouseName=warehouseChoice?.selectedOptions[0]?.textContent;
+  const directory=locationForm.querySelector('.location-directory');
+  if(directory&&warehouseName){
+    directory.querySelector('.location-directory-count').textContent=directory.querySelectorAll('article').length+' in '+warehouseName;
+    const empty=directory.querySelector('.location-directory-empty');
+    if(empty)empty.textContent='No storage locations in '+warehouseName+'.';
+  }
+  locationForm.querySelector('[data-location-feedback]').hidden=true;modal.showModal();locationForm.elements.code.focus();
 }
 function addCatalogue(id){
   const l=line(id);open('Add to catalogue',l.product,label(doc(l.documentId)));
   body.innerHTML=note(l.code||'New item','Create this invoice item in your account catalogue, then continue receiving.');
-  body.append(form('<label>UPC / EAN / GTIN<input name="identifier" required autocomplete="off" value="'+escape(l.identifier||'')+'" placeholder="Required global product identifier"><small>Global catalogue identity; vendor item code remains account-specific.</small></label><label>Units / case<input name="pack" type="number" min="1" step="1" required value="'+escape(l.unitsPerCase||1)+'"></label><label class="rw-check"><input name="requiresExpiration" type="checkbox" checked>Requires expiration date</label><button type="submit" class="primary-button compact-button">Add item and continue</button>',
+  body.append(form('<label>UPC / EAN / GTIN<input name="identifier" required autocomplete="off" value="'+escape(l.identifier||'')+'" placeholder="Required global product identifier"><small>Global catalogue identity; vendor item code remains account-specific.</small></label><label class="case-unit-label">Units / case<input class="case-unit-input" name="pack" type="number" min="1" step="1" required value="'+escape(l.unitsPerCase||1)+'"></label><label class="rw-check"><input name="requiresExpiration" type="checkbox" checked>Requires expiration date</label><button type="submit" class="primary-button compact-button">Add item and continue</button>',
     (f,requestId)=>run('catalogue',id,{requestId,identifier:f.elements.identifier.value,unitsPerCase:Number(f.elements.pack.value),expirationRequired:f.elements.requiresExpiration.checked},f,()=>receive(id))));
 }
 function prepare(id){
