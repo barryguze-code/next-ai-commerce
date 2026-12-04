@@ -2,12 +2,29 @@ async function createManagedLocation(event,form){
   event.preventDefault();
   const submit=form.querySelector('[type="submit"]');
   const feedback=form.querySelector('[data-location-feedback]');
-  const originalLabel=submit.textContent;
+  const originalLabel=submit.textContent,originalDisabled=submit.disabled,codeInput=form.elements.code;
+  if(!feedback._locationHome){
+    feedback._locationHome=document.createComment('Location form feedback');feedback.before(feedback._locationHome);
+    feedback.id||='location-create-feedback-'+Array.from(document.querySelectorAll('[data-location-feedback]')).indexOf(feedback);
+    codeInput.addEventListener('input',()=>{
+      if(codeInput.getAttribute('aria-invalid')!=='true')return;
+      codeInput.removeAttribute('aria-invalid');
+      const descriptions=(codeInput.getAttribute('aria-describedby')||'').split(/\s+/).filter(id=>id&&id!==feedback.id);
+      if(descriptions.length)codeInput.setAttribute('aria-describedby',descriptions.join(' '));else codeInput.removeAttribute('aria-describedby');
+      feedback.hidden=true;feedback.classList.remove('error');feedback.setAttribute('role','status');feedback._locationHome.after(feedback);
+    });
+  }
+  codeInput.removeAttribute('aria-invalid');
+  const descriptions=(codeInput.getAttribute('aria-describedby')||'').split(/\s+/).filter(id=>id&&id!==feedback.id);
+  if(descriptions.length)codeInput.setAttribute('aria-describedby',descriptions.join(' '));else codeInput.removeAttribute('aria-describedby');
+  feedback._locationHome.after(feedback);feedback.setAttribute('role','status');feedback.tabIndex=-1;
+  let duplicateCode=false;
   submit.disabled=true;submit.textContent='Adding…';feedback.hidden=true;feedback.classList.remove('error');
   try{
     const response=await fetch(form.action,{method:'POST',body:new FormData(form)});
     const result=await response.json();
-    if(!response.ok)throw new Error(result.error==='That location code already exists in this account.'?'This location code is already used in this account. Choose another location code.':result.error||'The location could not be added.');
+    duplicateCode=!response.ok&&result.error==='That location code already exists in this account.';
+    if(!response.ok)throw new Error(duplicateCode?'This location code is already used in this account. Choose another location code.':result.error||'The location could not be added.');
     const label=result.code+' · '+result.name;
     document.querySelectorAll('select[name="destinationLocationId"],select[name="locationId"]').forEach(select=>{
       if(!Array.from(select.options).some(option=>option.value===result.id)){const option=new Option(label,result.id);option.dataset.warehouse=result.warehouseId||'';select.add(option);}
@@ -33,8 +50,15 @@ async function createManagedLocation(event,form){
     form.reset();if(form.elements.warehouseId&&result.warehouseId)form.elements.warehouseId.value=result.warehouseId;feedback.textContent=label+' added. You can add another location or choose Done.';feedback.hidden=false;
     list.scrollTo({top:list.scrollHeight,behavior:'smooth'});form.elements.code.focus();
     form.dispatchEvent(new CustomEvent('location:created',{bubbles:true,detail:result}));
-  }catch(problem){feedback.textContent=problem.message;feedback.classList.add('error');feedback.hidden=false}
-  finally{submit.disabled=false;submit.textContent=originalLabel}
+  }catch(problem){
+    feedback.textContent=problem.message;feedback.classList.add('error');feedback.setAttribute('role','alert');feedback.hidden=false;
+    if(duplicateCode){
+      (codeInput.closest('label')||codeInput).after(feedback);codeInput.setAttribute('aria-invalid','true');
+      codeInput.setAttribute('aria-describedby',[codeInput.getAttribute('aria-describedby'),feedback.id].filter(Boolean).join(' '));
+      codeInput.scrollIntoView({block:'nearest'});feedback.scrollIntoView({block:'nearest'});codeInput.focus({preventScroll:true});
+    }else{feedback.scrollIntoView({block:'nearest'});feedback.focus({preventScroll:true});}
+  }
+  finally{submit.disabled=originalDisabled;submit.textContent=originalLabel}
   return false;
 }
 
