@@ -344,8 +344,9 @@ function init(root){
     panel.style.top=Math.max(top+margin,Math.min(boundedSheet?top+height-margin-panelHeight:opensUp?trigger.top-panelHeight-8:trigger.bottom+8,top+height-panelHeight-margin))+'px';
   }
   if(host){
-    host.innerHTML='<details class="table-column-control"><summary class="secondary-button compact-button" title="Columns" aria-label="Columns"><svg class="table-columns-art" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16M15 4v16"></path></svg></summary><div class="table-column-panel"><header><div><strong>Table columns</strong><small>Show, hide, or arrange columns.</small></div><button type="button">Reset default</button></header><label class="table-column-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"></circle><path d="m15 15 5 5"></path></svg><input type="search" placeholder="Find a column"></label><div class="table-column-list"></div><small class="table-column-footnote">Required columns always stay visible. Saved in this browser.</small></div></details>';
-    const details=host.querySelector('details');
+    host.querySelectorAll(':scope > .table-column-control').forEach(control=>control.remove());
+    const template=document.createElement('template');template.innerHTML='<details class="table-column-control"><summary class="secondary-button compact-button" title="Columns" aria-label="Columns"><svg class="table-columns-art" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16M15 4v16"></path></svg></summary><div class="table-column-panel"><header><div><strong>Table columns</strong><small>Show, hide, or arrange columns.</small></div><button type="button">Reset default</button></header><label class="table-column-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"></circle><path d="m15 15 5 5"></path></svg><input type="search" placeholder="Find a column"></label><div class="table-column-list"></div><small class="table-column-footnote">Required columns always stay visible. Saved in this browser.</small></div></details>';
+    const details=template.content.firstElementChild;host.append(details);
     details.addEventListener('toggle',()=>{if(details.open){document.querySelectorAll('.table-column-control[open]').forEach(other=>{if(other!==details)other.open=false});render();requestAnimationFrame(()=>placePanel(details))}});
     document.addEventListener('pointerdown',event=>{if(details.open&&!details.contains(event.target))details.open=false});
     document.addEventListener('keydown',event=>{if(event.key==='Escape'&&details.open){details.open=false;details.querySelector('summary').focus()}});
@@ -355,8 +356,8 @@ function init(root){
     document.addEventListener('scroll',event=>{if(!details.contains(event.target))reposition()},{passive:true,capture:true});
     window.visualViewport?.addEventListener('resize',reposition,{passive:true});
     window.visualViewport?.addEventListener('scroll',reposition,{passive:true});
-    host.querySelector('header button').onclick=()=>{order=defaults.map(c=>c.id);defaults.forEach(c=>visibility[c.id]=c.required||c.defaultVisible);apply();render();host.querySelector('input').value=''};
-    host.querySelector('input').oninput=e=>render(e.target.value);render();
+    details.querySelector('header button').onclick=()=>{order=defaults.map(c=>c.id);defaults.forEach(c=>visibility[c.id]=c.required||c.defaultVisible);apply();render();details.querySelector('input').value=''};
+    details.querySelector('input').oninput=e=>render(e.target.value);render();
   }
   apply();
   requestAnimationFrame(()=>{const scroller=root.closest('.table-wrap');if(scroller)scroller.scrollLeft=0});
