@@ -114,7 +114,6 @@ html[data-theme=dark] .amazon-order-status{filter:brightness(.85)}
 html[data-theme=dark] .orders-workspace .order-list.table-widget .order-row .order-item.order-needs-attention{background:#241c20!important}
 html[data-theme=dark] .orders-workspace .order-list.table-widget .order-row.order-has-attention{border-left-color:#b8555b!important}
 html[data-theme=dark] .orders-workspace .order-reason-tags>span{background:#40272c;color:#ef9ca2}
-html[data-theme=dark] .order-picture-entry:hover,html[data-theme=dark] .order-picture-entry:focus-visible{background:#263346}
 html[data-theme=dark] .order-action-summary{background:#3d2e1e;color:#ffd398}
 @media(max-width:1100px){.order-list.table-widget :is(.order-item,.order-item-grid-header)>[data-column=product]{min-width:265px}.order-list.table-widget .order-item,.order-list.table-widget .order-item-grid-header{gap:10px}}
 @media(max-width:760px){.order-list.table-widget .order-item{flex-wrap:wrap}.order-list.table-widget .order-item>[data-column=product]{flex:1 0 100%;min-width:0}.order-list.table-widget .order-item>[data-column=order]{flex:1 0 55%}.order-list.table-widget .order-item>[data-column]{min-width:0}.order-list.table-widget .order-item>[data-column=sales]{min-width:130px}.order-list.table-widget .order-item-grid-header{display:none}}

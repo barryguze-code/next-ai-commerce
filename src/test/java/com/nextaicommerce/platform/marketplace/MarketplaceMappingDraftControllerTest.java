@@ -10,4 +10,8 @@ class MarketplaceMappingDraftControllerTest{
   var connection=new WorkspaceAccessRepository.ConnectionView(store,tenant,"Own","Store","AMAZON","seller","US","US","","ACTIVE",null,false);when(workspace.listAccountOptions(auth.getName(),false)).thenReturn(List.of(new WorkspaceAccessRepository.AccountOption(tenant,"Own","O",null,List.of(connection))));when(draft.suggest(tenant,"IB-299402-3xEA")).thenReturn(new MarketplaceMappingDraft.Suggestion(3,null));
   mvc.perform(get("/app/marketplace-skus/mappings/draft").param("sku","IB-299402-3xEA").param("tenantId",UUID.randomUUID().toString()).session(session).principal(auth)).andExpect(status().isOk()).andExpect(jsonPath("$.quantity").value(3));verify(draft).suggest(tenant,"IB-299402-3xEA");verifyNoInteractions(repo);
  }
+ @Test void mappingReturnAllowsOnlyExactFbaViewAndPreservesQuery(){
+  org.junit.jupiter.api.Assertions.assertEquals("redirect:/app/inventory/fba-replenishment?condition=NEW",ReflectionTestUtils.invokeMethod(MarketplaceSkuController.class,"safeReturn","/app/inventory/fba-replenishment?condition=NEW","fallback"));
+  for(String unsafe:List.of("https://evil.invalid/app/inventory/fba-replenishment","//evil.invalid/app/inventory/fba-replenishment","/app/inventory/fba-replenishment/other","/app/inventory/fba-replenishment\r\nLocation: evil","/app/inventory/other"))org.junit.jupiter.api.Assertions.assertEquals("fallback",ReflectionTestUtils.invokeMethod(MarketplaceSkuController.class,"safeReturn",unsafe,"fallback"));
+ }
 }

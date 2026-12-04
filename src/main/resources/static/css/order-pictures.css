@@ -26,3 +26,10 @@
 @media(prefers-reduced-motion:reduce){.order-picture-edit{transition:none}}
 
 .order-shipping-choice .order-picture-symbol{width:48px}.order-shipping-choice .order-picture-symbol img{width:48px;height:26px;object-fit:contain;border-radius:3px;background:#fff}.order-shipping-choice img[src*="fedex-official"]{box-sizing:border-box;background:#4d148c!important;padding:3px}
+
+/* Shared picture-menu states use the established dark action tokens. */
+html[data-theme=dark] .order-picture-entry:hover:not(:disabled),
+html[data-theme=dark] .order-picture-entry:focus-visible:not(:disabled){background:var(--ui-action-soft)}
+html[data-theme=dark] .order-picture-entry:disabled{background:transparent}
+html[data-theme=dark] .order-picture-entry strong{color:var(--ink)}
+html[data-theme=dark] .order-picture-entry small{color:var(--muted)}

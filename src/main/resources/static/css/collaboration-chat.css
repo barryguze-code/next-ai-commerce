@@ -45,6 +45,9 @@
 .mention-menu strong{font-size:.61rem;font-weight:850}
 .mention-menu small{overflow:hidden;color:#65758a;font-size:.52rem;text-overflow:ellipsis;white-space:nowrap}.mention-menu small b{color:#2868ca;font-weight:900}
 .message-mention{display:inline-block;padding:0 3px;border-radius:4px;background:#e8f1ff;color:#1f63c6;font-weight:850}
+.conversation-messages .conversation-message-link{color:var(--blue);text-decoration:underline;overflow-wrap:anywhere}
+.conversation-messages .conversation-message-link:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+html[data-theme=dark] .conversation-messages .conversation-message-link{color:#91baff}
 html[data-theme="dark"] .collaboration-row-button{border-color:#405064;background:#182331;color:#9aa8ba}
 html[data-theme="dark"] .collaboration-row-button:hover,html[data-theme="dark"] .collaboration-row-button.has-conversation{border-color:#596a7d;background:#202e3e;color:#c0cad6}
 html[data-theme="dark"] .collaboration-row-button b{border-color:#151f2c;background:#7d8b9c}

@@ -15,7 +15,19 @@
   const $=(selector,scope=document)=>scope.querySelector(selector);
   const $$=(selector,scope=document)=>[...scope.querySelectorAll(selector)];
   const escape=value=>{const node=document.createElement('span');node.textContent=value??'';return node.innerHTML};
-  const formattedBody=value=>escape(value??'').replace(/(^|\s)(@[A-Za-z0-9._-]+)/g,'$1<strong class="message-mention">$2</strong>').replaceAll('\n','<br>');
+  const formattedBody=value=>{
+    const root=document.createElement('span'),body=String(value??'');
+    const plain=text=>{text.split('\n').forEach((line,index)=>{if(index)root.append(document.createElement('br'));let at=0;for(const match of line.matchAll(/(^|\s)(@[A-Za-z0-9._-]+)/g)){root.append(document.createTextNode(line.slice(at,match.index)+match[1]));const mention=document.createElement('strong');mention.className='message-mention';mention.textContent=match[2];root.append(mention);at=match.index+match[0].length;}root.append(document.createTextNode(line.slice(at)));});};
+    let at=0;
+    for(const match of body.matchAll(/https?:\/\/[^\s<>"']+/gi)){
+      plain(body.slice(at,match.index));let label=match[0].replace(/[.,;:!?]+$/,'');
+      for(const [open,close] of [['(',')'],['[',']'],['{','}']])while(label.endsWith(close)&&label.split(close).length>label.split(open).length)label=label.slice(0,-1);
+      let url;try{url=new URL(label);if(!['http:','https:'].includes(url.protocol)||!url.hostname||url.username||url.password)url=null;}catch{url=null;}
+      if(url){const link=document.createElement('a');link.className='conversation-message-link';link.href=url.href;link.textContent=label;link.target='_blank';link.rel='noopener noreferrer';root.append(link);plain(match[0].slice(label.length));}else plain(match[0]);
+      at=match.index+match[0].length;
+    }
+    plain(body.slice(at));return root.innerHTML;
+  };
   const formatDate=value=>value?new Intl.DateTimeFormat('en-US',{month:'2-digit',day:'2-digit',year:'2-digit',hour:'numeric',minute:'2-digit'}).format(new Date(value)):'';
   const formatBytes=value=>Number(value)<1024?value+' B':Number(value)<1048576?Math.ceil(Number(value)/1024)+' KB':(Number(value)/1048576).toFixed(1)+' MB';
   const dialog=()=>$('#contextual-thread-dialog');
