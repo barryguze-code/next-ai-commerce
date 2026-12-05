@@ -43,6 +43,7 @@
   if(strip.nextElementSibling!==toolbar)toolbar.before(strip);
  }
  function placeCommands(card){
+  if(card.closest('main[data-task-header]'))window.NextAiTaskHeader?.init(card);
   const table=own(card,'[data-table-widget]')[0],tools=own(card,'[data-column-control]').find(host=>host.dataset.columnControl===table?.dataset.tableWidget&&!host.matches('.table-standard-toolbar'));
   const header=own(card,':scope>.card-toolbar')[0],toolbar=own(card,'.table-standard-toolbar')[0];
   const workspace=card.closest('.workspace'),pageHeader=workspace?.querySelector(':scope>.workspace-header'),copy=pageHeader?.firstElementChild;
@@ -101,7 +102,8 @@
    if(table.querySelector('input,select,textarea')||table.closest('form')){table.classList.add('table-form-surface');table.parentElement?.classList.add('table-form-frame');continue;}
    if(table.matches('.rw-table')&&table.closest('dialog')){table.dataset.tableWidget='receiving-source-lines';table.setAttribute('aria-label','Unshipped source lines');window.NextAiTableWidget?.refresh();}
   }
- document.querySelectorAll('[data-table-widget]').forEach(prepare);for(const target of document.querySelectorAll('.shared-table-composition .table-shortcut-target')){target.setAttribute('aria-label','Edit action shortcuts');target.dataset.tooltip='Edit action shortcuts';if(!target.dataset.sharedPinArt){target.dataset.sharedPinArt='true';target.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l-1 6 3 3v2H4v-2l3-3-1-6ZM10 14v7M17 4h6M20 1v6"/></svg>';}}}
+ document.querySelectorAll('[data-table-widget]').forEach(prepare);for(const target of document.querySelectorAll('.shared-table-composition .table-shortcut-target')){target.setAttribute('aria-label','Edit action shortcuts');target.dataset.tooltip='Edit action shortcuts';if(!target.dataset.sharedPinArt){target.dataset.sharedPinArt='true';target.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l-1 6 3 3v2H4v-2l3-3-1-6ZM10 14v7M17 4h6M20 1v6"/></svg>';}}
+ document.dispatchEvent(new Event("table:composed"));}
  function schedule(){if(!queued){queued=true;requestAnimationFrame(refresh);}}
  new MutationObserver(records=>{
   // Package option/total changes do not alter the table behind the calculator.

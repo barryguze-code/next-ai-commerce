@@ -16,7 +16,7 @@ public class AmazonManualOrderSync {
     private final JdbcTemplate jdbc;
     public AmazonManualOrderSync(JdbcTemplate jdbc){this.jdbc=jdbc;}
 
-    public record Availability(boolean allowed,Instant lastCompleted,Instant nextAllowed,UUID activeRun){}
+    public record Availability(boolean allowed,Instant lastCompleted,Instant nextAllowed,UUID activeRun,String stage){public Availability(boolean allowed,Instant lastCompleted,Instant nextAllowed,UUID activeRun){this(allowed,lastCompleted,nextAllowed,activeRun,activeRun==null?"IDLE":"RUNNING");}}
     public record Progress(String state,int percent,String phase,String error,int changedRows){}
 
     @Transactional(readOnly=true)
@@ -27,13 +27,13 @@ public class AmazonManualOrderSync {
             WHERE job.tenant_id=? AND job.marketplace_connection_id=?
               AND job.job_type IN ('ORDERS_API_DELTA','ORDERS_30_DAY') AND job.status='COMPLETED'
             """,rs->rs.next()&&rs.getTimestamp(1)!=null?rs.getTimestamp(1).toInstant():null,tenantId,connectionId);
-        UUID active=jdbc.query("""
-            SELECT run.id FROM marketplace_sync_runs run
+        var active=jdbc.query("""
+            SELECT run.id,run.status FROM marketplace_sync_runs run
             WHERE run.tenant_id=? AND run.marketplace_connection_id=? AND run.sync_profile='ORDER_CHANGES'
               AND run.status IN ('QUEUED','RUNNING') ORDER BY run.created_at DESC LIMIT 1
-            """,rs->rs.next()?rs.getObject(1,UUID.class):null,tenantId,connectionId);
+            """,rs->rs.next()?java.util.Map.entry(rs.getObject(1,UUID.class),rs.getString(2)):null,tenantId,connectionId);
         Instant next=last==null?null:last.plus(COOLDOWN);
-        return new Availability(active==null&&(next==null||!Instant.now().isBefore(next)),last,next,active);
+        return new Availability(active==null&&(next==null||!Instant.now().isBefore(next)),last,next,active==null?null:active.getKey(),active==null?"IDLE":active.getValue());
     }
 
     @Transactional

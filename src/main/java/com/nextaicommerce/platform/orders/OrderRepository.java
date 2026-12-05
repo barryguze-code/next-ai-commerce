@@ -25,6 +25,8 @@ public class OrderRepository {
     }
     static final String MARKETPLACE_IDENTIFIER_SQL="SELECT marketplace_identifier FROM marketplace_connections WHERE tenant_id=? AND id=?";
     private final JdbcTemplate jdbc;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.nextaicommerce.platform.config.PlatformReadCache tabReads;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private com.nextaicommerce.platform.supplierinventory.SupplierOrderInventory supplierInventory;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.nextaicommerce.platform.shopify.ShopifyOrderInventory shopifyInventory;
@@ -152,12 +154,16 @@ public class OrderRepository {
     @Transactional(readOnly=true)
     public List<OrderTab> tabs(UUID tenantId,UUID connectionId){
         setTenant(tenantId);
+        // Whole-store display totals only; rows, reservations and action validation remain fresh.
+        return tabReads==null?loadTabs(tenantId,connectionId):tabReads.get(tenantId,"amazon-order-tabs-v1",connectionId,()->loadTabs(tenantId,connectionId));
+    }
+    private List<OrderTab> loadTabs(UUID tenantId,UUID connectionId){
         return jdbc.queryForObject(OrderTabTotalsQuery.SQL,
             (rs,row)->{
                 var result=new java.util.ArrayList<OrderTab>();
                 var labels=List.of("All","Unshipped","Waiting for pickup","Shipped","Stock shortage","Unmapped","Buy Box Lost");
                 for(int i=0;i<TAB_KEYS.size();i++)result.add(new OrderTab(TAB_KEYS.get(i),labels.get(i),i==4||i==5,rs.getLong(i*2+1),rs.getLong(i*2+2)));
-                return result;
+                return List.copyOf(result);
             },tenantId,connectionId);
     }
     public record OrderPage(List<OrderView> rows,long total,int page,int size){
@@ -572,20 +578,38 @@ CASE
     }
     @Transactional(readOnly=true)
     public OrderPage orders(UUID tenantId,UUID connectionId,String filter,String search,int requestedPage,int pageSize,Map<String,String> filters){
+        return loadOrders(tenantId,connectionId,filter,search,requestedPage,pageSize,filters,true);
+    }
+    private OrderPage loadOrders(UUID tenantId,UUID connectionId,String filter,String search,int requestedPage,int pageSize,Map<String,String> filters,boolean recoverPage){
         setTenant(tenantId);String state=filter==null?"ALL":filter.toUpperCase();String q="%"+(search==null?"":search.trim().toLowerCase())+"%";
-        int size=Math.max(10,Math.min(pageSize,100)),page=Math.max(0,requestedPage),offset=page*size;
-        var smart=smartFilters(tenantId,connectionId,filters);var parameters=new ArrayList<Object>();parameters.add(tenantId);parameters.add(connectionId);
-        for(int i=0;i<6;i++)parameters.add(q);parameters.addAll(smart.args());parameters.add(size);parameters.add(offset);
+        int size=Math.max(10,Math.min(pageSize,100)),page=Math.max(0,requestedPage);long offset=(long)page*size;
+        var smart=smartFilters(tenantId,connectionId,filters);
+        boolean pageFirst="ALL".equals(state)&&(search==null||search.trim().isEmpty())&&(filters==null||filters.isEmpty())&&smart.sort().isEmpty();
+        String pageCohort=pageFirst?"""
+            WITH page_ids AS MATERIALIZED (
+              SELECT orders.id,count(*) over() scoped_total FROM amazon_orders orders
+              WHERE orders.tenant_id=? AND orders.marketplace_connection_id=?
+                AND EXISTS (SELECT 1 FROM amazon_order_items item WHERE item.tenant_id=orders.tenant_id
+                  AND item.marketplace_connection_id=orders.marketplace_connection_id AND item.amazon_order_id=orders.amazon_order_id)
+              ORDER BY orders.purchase_date DESC NULLS LAST,orders.id LIMIT ? OFFSET ?
+            )
+            """:"";
+        var parameters=new ArrayList<Object>();
+        if(pageFirst){parameters.add(tenantId);parameters.add(connectionId);parameters.add(size);parameters.add(offset);}
+        parameters.add(tenantId);parameters.add(connectionId);
+        for(int i=0;i<6;i++)parameters.add(q);parameters.addAll(smart.args());if(!pageFirst){parameters.add(size);parameters.add(offset);}
         String smartOrder=smart.sort().isEmpty()?"":(smart.sort().startsWith("date_")?"orders.purchase_date":"max("+OrderSmartFilters.metric(smart.sort().startsWith("orders"))+")")+" "+(smart.sort().endsWith("asc")?"ASC":"DESC")+" NULLS LAST,";
-        List<Object[]> raw=jdbc.query("""
+        List<Object[]> raw=jdbc.query(pageCohort+"""
             SELECT orders.id,orders.amazon_order_id,orders.purchase_date,
                    coalesce(orders.purchase_marketplace_date,orders.purchase_date::date),orders.order_status,
                    orders.fulfillment_channel,orders.operational_scope,orders.fulfillment_state,
                    count(item.id),coalesce(sum(item.quantity_ordered),0),orders.currency,orders.order_total,
                    min(item.seller_sku),min(item.seller_sku) FILTER (WHERE mapping.id IS NULL),
                    count(*) FILTER (WHERE item.id IS NOT NULL AND mapping.id IS NULL),coalesce(max(reserved.quantity),0),
-                   min(listing.image_url),orders.marketplace_id,count(*) over()
+                   min(listing.image_url),orders.marketplace_id,
+            """+(pageFirst?"max(page_ids.scoped_total)":"count(*) over()")+"""
             FROM amazon_orders orders
+            """+(pageFirst?"JOIN page_ids ON page_ids.id=orders.id\n":"")+"""
             JOIN amazon_order_items item ON item.tenant_id=orders.tenant_id
               AND item.marketplace_connection_id=orders.marketplace_connection_id AND item.amazon_order_id=orders.amazon_order_id
             LEFT JOIN marketplace_sku_mappings mapping ON mapping.tenant_id=item.tenant_id
@@ -608,15 +632,18 @@ CASE
             """+smart.sql()+"\n"+"""
             GROUP BY orders.id,reserved.quantity ORDER BY
             """+smartOrder+"""
-            CASE WHEN
-            """+"("+tabPredicate("NEEDS_MAPPING")+" OR "+tabPredicate("INVENTORY_SHORTAGE")+")"+"""
-            THEN 0 ELSE 1 END,orders.purchase_date DESC NULLS LAST,orders.id
-            LIMIT ? OFFSET ?
-            """,(rs,row)->new Object[]{new OrderView(rs.getObject(1,UUID.class),rs.getString(2),
+            orders.purchase_date DESC NULLS LAST,orders.id
+            """+(pageFirst?"":"LIMIT ? OFFSET ?"),(rs,row)->new Object[]{new OrderView(rs.getObject(1,UUID.class),rs.getString(2),
                 rs.getTimestamp(3)==null?null:rs.getTimestamp(3).toInstant(),rs.getObject(4,LocalDate.class),
                 rs.getString(5),rs.getString(6),rs.getString(7),rs.getString(8),rs.getInt(9),rs.getInt(10),
                 rs.getString(11),rs.getBigDecimal(12),rs.getString(13),rs.getString(14),rs.getInt(15),
                 rs.getBigDecimal(16),rs.getString(17),rs.getString(18)),rs.getLong(19)},parameters.toArray());
+        if(raw.isEmpty()&&page>0&&recoverPage){
+            // A window count has no row on an exhausted page. Reuse the identical scoped query.
+            var first=loadOrders(tenantId,connectionId,filter,search,0,size,filters,false);
+            int last=Math.max(0,first.totalPages()-1);
+            return last==0?first:loadOrders(tenantId,connectionId,filter,search,last,size,filters,false);
+        }
         long total=raw.isEmpty()?0:(long)raw.getFirst()[1];
         if(total>0&&offset>=total)return orders(tenantId,connectionId,state,search,(int)((total-1)/size),size,filters);
         return new OrderPage(raw.stream().map(row->(OrderView)row[0]).toList(),total,page,size);

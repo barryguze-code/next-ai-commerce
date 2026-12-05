@@ -43,7 +43,7 @@
     try{
       const incoming=await refreshedOrders(),current=document.querySelector('[data-order-stream]');if(!incoming)return;if(!current)throw new Error();
       const positions=['.orders-workspace','.order-list.table-widget-scroll'].map(selector=>{const el=document.querySelector(selector);return {selector,top:el?.scrollTop||0,left:el?.scrollLeft||0};});const x=scrollX,y=scrollY;
-      current.replaceWith(incoming);window.NextAiTableWidget?.refresh();clearExhaustedColumnFilters(incoming);
+      current.replaceWith(incoming);document.dispatchEvent(new Event('orders:stream-updated'));window.NextAiTableWidget?.refresh();clearExhaustedColumnFilters(incoming);
       const restore=()=>{positions.forEach(p=>{const el=document.querySelector(p.selector);if(el){el.scrollTop=p.top;el.scrollLeft=p.left;}});window.scrollTo(x,y);};restore();requestAnimationFrame(restore);refreshOnReturn=false;
     }catch(_){notify('Order saved. Refresh Orders to see the latest status.');}finally{window.NextAiOrderActionPending=false;}
   });
@@ -69,7 +69,7 @@
       const selectors=['.orders-workspace','.order-list.table-widget-scroll'];
       const positions=selectors.map(selector=>{const el=document.querySelector(selector);return {selector,top:el?.scrollTop||0,left:el?.scrollLeft||0};});
       const x=window.scrollX,y=window.scrollY;
-      current.replaceWith(incoming);
+      current.replaceWith(incoming);document.dispatchEvent(new Event('orders:stream-updated'));
       window.NextAiTableWidget?.refresh();
       if(waiting)clearExhaustedColumnFilters(incoming);
       const restore=()=>{positions.forEach(({selector,top,left})=>{const el=document.querySelector(selector);if(el){el.scrollTop=top;el.scrollLeft=left;}});window.scrollTo(x,y);};

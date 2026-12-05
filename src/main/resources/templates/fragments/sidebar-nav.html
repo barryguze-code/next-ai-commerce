@@ -51,7 +51,6 @@
     <summary><span class="nav-group-label"><svg viewBox="0 0 24 24"><path d="m4 7 8-4 8 4-8 4-8-4Zm0 5 8 4 8-4M4 17l8 4 8-4"/></svg>Inventory</span><span class="nav-chevron">⌄</span></summary>
     <div>
       <a th:if="${canViewOperations}" th:classappend="${active == 'inventory' ? 'active' : ''}" href="/app/inventory">Available Inventory</a>
-      <a th:if="${canViewOperations}" th:classappend="${active == 'inventory-ledger' ? 'active' : ''}" href="/app/inventory/ledger">Inventory Ledger</a>
       <a th:if="${fbaReplenishmentEnabled == true and canViewOperations == true and selectedStore != null and selectedStore.channel == 'AMAZON'}" th:classappend="${active == 'fba-replenishment' ? 'active' : ''}" href="/app/inventory/fba-replenishment">FBA Replenishment</a>
       <a th:if="${canViewOperations == true and selectedStore != null and selectedStore.channel == 'AMAZON'}" th:classappend="${active == 'fba-shipments' ? 'active' : ''}" href="/app/inventory/fba-shipments">FBA Shipments</a>
       <a th:classappend="${active == 'receiving' ? 'active' : ''}" href="/app/receiving">Receiving</a>
@@ -82,7 +81,6 @@
     <div>
       <a th:if="${canManageUsers == true}" th:classappend="${active == 'users' ? 'active' : ''}" href="/app/users">Users &amp; Access</a>
       <a th:if="${isSuperAdmin}" th:classappend="${active == 'accounts' ? 'active' : ''}" href="/app/platform/accounts">Platform Accounts</a>
-      <a th:if="${isSuperAdmin}" th:classappend="${active == 'action-suggestions' ? 'active' : ''}" href="/app/platform/action-suggestions">Action suggestions · R&amp;D</a>
       <span class="nav-coming">Templates <small>Planned</small></span>
       <span class="nav-coming">Activity History <small>Planned</small></span>
     </div>

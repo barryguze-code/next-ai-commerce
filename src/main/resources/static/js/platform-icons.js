@@ -10,15 +10,25 @@
  const version='20261109-icons32-1';
  function source(name){if(['mapping','sku-mapping','sku-mapped'].includes(name))return actionSource('mapping');if(['unmapped','sku-not-mapped'].includes(name))return actionSource('unmapping');if(name.startsWith('action:')&&actionNames.has(name.slice(7)))return actionSource(name.slice(7));if(name==='sku-mapped')return '/images/platform/table/map-product-owner.png?v=20261112';if(name==='adjust-inventory')return '/images/platform/table/adjust-inventory-owner.png?v=20261112';if(name==='print'||name==='printClicked'||name==='print-packing-slip'||name==='print-packing-slip-simple')return '/images/platform/optimized32/print-packing-slip-owner.png?v=20261109-printer';const file=assets[name]||legacy[name]||name;if(file==='sku-mapped')return '/images/platform/table/map-product-owner.png?v=20261112';if(file==='adjust-inventory')return '/images/platform/table/adjust-inventory-owner.png?v=20261112';if(file==='ai-action-required')return '/images/platform/optimized32/actions-owner-20261111.png?v=1.14.4';return '/images/platform/'+(optimized.has(file)?'optimized32/':'table/')+file+'.png?v='+version;}
  function create(name){if(actionAliases[name]&&!/^(?:human-ai$|collaboration|sku-mapping$|sku-mapped$|sku-not-mapped$)/.test(name))name='action:'+actionAliases[name];if(name==='columns'||name==='table-columns'){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','platform-icon table-columns-art');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');svg.innerHTML='<rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16M15 4v16"></path>';return svg;}const img=document.createElement('img');img.dataset.platformIcon=name;img.src=source(name);img.alt='';img.decoding='async';img.className='platform-icon';return img;}
- function center(img){
+ function prepareCenter(img){
   if(!/\/images\/platform\/(?:optimized32|actions)\//.test(img.getAttribute('src')||''))return;
   const parent=img.parentElement;if(!parent)return;
   if(img.dataset.platformIcon==='action:actions'&&parent.matches('button,summary,a')&&parent.closest('.table-widget')){
    parent.classList.add('platform-action-control');
    const attention=parent.classList.contains('needs-attention')||Boolean(parent.closest('.order-item')?.querySelector('[data-action-required=true]'));
    parent.classList.toggle('platform-action-control-attention',attention);
-   const rail=parent.closest('.table-overview-rail,.order-engagement'),chat=rail?.querySelector('.collaboration-row-button');
-   const chatStyle=chat?getComputedStyle(chat):null,width=chatStyle?parseFloat(chatStyle.width):0,height=chatStyle?parseFloat(chatStyle.height):0;
+  }
+  if(parent.matches('.table-action-icon,.order-picture-symbol,.order-status-art,.sku-identifier-icon,.order-identifier-market'))parent.classList.add('platform-art-slot');
+  if(parent.matches('button,summary,a')){
+   const text=[...parent.childNodes].filter(n=>n!==img&&!(n.nodeType===1&&n.matches('svg,b,.collaboration-message-count,.collaboration-direct-count,.collaboration-indirect-count'))).map(n=>n.textContent).join('').trim();
+   parent.classList.toggle('platform-art-only',!text);
+  }
+ }
+ function center(img,measured){
+  if(!/\/images\/platform\/(?:optimized32|actions)\//.test(img.getAttribute('src')||''))return;
+  const parent=img.parentElement;if(!parent)return;
+  if(img.dataset.platformIcon==='action:actions'&&parent.matches('button,summary,a')&&parent.closest('.table-widget')){
+   const width=measured?.width||0,height=measured?.height||0;
    const rowWidth=width>0?width:40,rowHeight=height>0?height:40;
    for(const name of ['width','min-width'])parent.style.setProperty(name,rowWidth+'px','important');
    for(const name of ['height','min-height'])parent.style.setProperty(name,rowHeight+'px','important');
@@ -26,15 +36,10 @@
    for(const name of ['width','height','max-width','max-height'])img.style.setProperty(name,'20px','important');
   }
 
-  if(parent.matches('.table-action-icon,.order-picture-symbol,.order-status-art,.sku-identifier-icon,.order-identifier-market'))parent.classList.add('platform-art-slot');
-  if(parent.matches('button,summary,a')){
-   const text=[...parent.childNodes].filter(n=>n!==img&&!(n.nodeType===1&&n.matches('svg,b,.collaboration-message-count,.collaboration-direct-count,.collaboration-indirect-count'))).map(n=>n.textContent).join('').trim();
-   parent.classList.toggle('platform-art-only',!text);
-  }
  }
- function refresh(root=document){
+ function refreshMany(roots){
   const selector='img[data-platform-icon],img[src*="/images/platform/"]';
-  const images=[...(root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)];
+  const images=[...new Set(roots.flatMap(root=>[...(root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)]))];
   images.forEach(img=>{
    const host=img.closest('button,a,summary,.profit-price-link,.table-action-icon,.order-picture-symbol');
    if(host&&!img.closest('[data-preserve-platform-art]')&&!img.closest('.order-status-art,.order-status,.shipping-record-visual,.order-identifier-market,.sku-identifier-market')){
@@ -45,10 +50,15 @@
     if(name)img.dataset.platformIcon='action:'+name;
    }
    if(img.dataset.platformIcon?.startsWith('action:')){img.classList.add('professional-action-art');}
-   if(img.dataset.platformIcon){const src=source(img.dataset.platformIcon);if(img.getAttribute('src')!==src)img.setAttribute('src',src);}center(img);});
+   if(img.dataset.platformIcon){const src=source(img.dataset.platformIcon);if(img.getAttribute('src')!==src)img.setAttribute('src',src);}});
+  // Normalize every parent before measuring any peer; apply dimensions only after all reads.
+  images.forEach(prepareCenter);const sizes=new Map();
+  for(const img of images){const parent=img.parentElement;if(img.dataset.platformIcon!=='action:actions'||!parent?.matches('button,summary,a')||!parent.closest('.table-widget'))continue;const rail=parent.closest('.table-overview-rail,.order-engagement'),chat=rail?.querySelector('.collaboration-row-button'),style=chat?getComputedStyle(chat):null;sizes.set(img,{width:style?parseFloat(style.width):0,height:style?parseFloat(style.height):0});}
+  images.forEach(img=>center(img,sizes.get(img)));
  }
+ function refresh(root=document){refreshMany([root]);}
  window.NextAiIcons=Object.freeze({source,create,refresh});
  // Inspect only newly inserted subtrees, never rescan the entire platform for a chat update.
- new MutationObserver(records=>{const added=new Set();records.forEach(record=>{if(record.type==='attributes')added.add(record.target);record.addedNodes.forEach(node=>{if(node.nodeType===1)added.add(node);});});for(const node of added){let nested=false;for(let parent=node.parentElement;parent;parent=parent.parentElement){if(added.has(parent)){nested=true;break;}}if(node.isConnected&&!nested)refresh(node);}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src']});
+ new MutationObserver(records=>{const added=new Set();records.forEach(record=>{if(record.type==='attributes')added.add(record.target);record.addedNodes.forEach(node=>{if(node.nodeType===1)added.add(node);});});const roots=[];for(const node of added){let nested=false;for(let parent=node.parentElement;parent;parent=parent.parentElement){if(added.has(parent)){nested=true;break;}}if(node.isConnected&&!nested)roots.push(node);}if(roots.length)refreshMany(roots);}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src']});
  refresh();
 })();

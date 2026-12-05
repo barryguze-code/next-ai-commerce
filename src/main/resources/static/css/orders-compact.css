@@ -8,18 +8,7 @@
 .orders-workspace .stream-heading .order-heading-note{margin:0;font-size:11px;color:var(--muted);font-weight:400}
 .orders-workspace .order-fulfillment-tabs{display:inline-flex;padding:0;gap:2px;align-items:center;white-space:nowrap}
 .orders-workspace .order-fulfillment-tabs a{padding:5px 8px;font-size:11px}
-.orders-workspace .order-profit-summary .summary-filtered{min-width:135px}
-.orders-workspace [data-profit-coverage],.orders-workspace [data-filtered-profit-coverage]{font-size:10px}
-.orders-workspace .order-profit-summary>div,.orders-workspace .order-period-summary>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:10px;align-items:center;min-width:0;width:100%}
-.orders-workspace .order-profit-summary>div>small,.orders-workspace .order-profit-summary>div>strong,.orders-workspace .order-period-summary>div>small,.orders-workspace .order-period-summary>div>strong{grid-column:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
-.orders-workspace .order-profit-summary .summary-filtered,.orders-workspace .period-financials{position:static;transform:none;grid-column:2;grid-row:1 / span 3;min-width:0;max-width:none;width:auto;max-height:none;overflow:visible;margin:0;padding:7px 8px;border-radius:9px;box-sizing:border-box}
-.orders-workspace .period-financials{background:var(--surface,#f4f7fb)}
-.orders-workspace .period-financials small{display:block;font-size:10px;line-height:1.35}
-.orders-workspace .period-financials b{display:block;font-size:16px;line-height:1.4}
 .orders-workspace .period-refunds{color:#c73547;margin-top:3px;overflow-wrap:anywhere}
-.orders-workspace .order-profit-summary>span,.orders-workspace .order-period-summary>span{flex-shrink:0}
-@media(max-width:1450px){.orders-workspace .order-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.orders-workspace .order-summary{grid-template-columns:1fr}}
 .orders-workspace .order-list.table-widget :is(.order-item,.order-item-grid-header)>[data-column=profit]{flex:0 0 108px;min-width:max-content;box-sizing:border-box;padding-inline:2px}
 .orders-workspace .order-list.table-widget :is(.order-item,.order-item-grid-header)>[data-column=quantity]{flex:0 0 32px;min-width:32px}
 .orders-workspace .order-list.table-widget :is(.order-item,.order-item-grid-header)>[data-column=available]{flex:0 0 65px;min-width:65px}

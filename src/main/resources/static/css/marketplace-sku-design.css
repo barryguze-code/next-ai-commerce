@@ -144,7 +144,7 @@ body.app-page .sku-workspace:has(.sku-sync-status)>.workspace-header>div:first-c
 .sku-workspace .sku-sync-reason{margin:0;font-size:var(--ui-meta,12px);color:var(--muted)}
 
 /* Adjacent title utility: only the two timestamp clauses wrap, never the title row. */
-html body.app-page .sku-workspace.shared-table-page:has(.sku-sync-status)>.workspace-header>div:first-child:not(.header-actions){display:flex;flex-wrap:nowrap;align-items:center;gap:18px;min-width:0}
+html body.app-page .sku-workspace.shared-table-page:not([data-task-header]):has(.sku-sync-status)>.workspace-header>div:first-child:not(.header-actions){display:flex;flex-wrap:nowrap;align-items:center;gap:18px;min-width:0}
 body.app-page .sku-workspace>.workspace-header h1{flex:0 0 auto;white-space:nowrap}
 body.app-page .sku-workspace>.workspace-header .table-page-meta{flex:1 1 auto;min-width:0;width:auto;max-width:100%;flex-direction:row}
 body.app-page .sku-workspace>.workspace-header .table-page-meta-line{flex:1 1 auto;min-width:0;width:auto;max-width:100%;flex-wrap:nowrap}

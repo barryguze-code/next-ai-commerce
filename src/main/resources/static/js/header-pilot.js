@@ -14,7 +14,7 @@
   }
   move(copy.querySelector(':scope>.page-intro'),block);
  }
- function present(){queued=false;if(document.readyState==='loading'&&!window.NextAiTablePrepaint?.canPresent())return;
+ function present(){queued=false;window.NextAiTaskHeader?.init(root);if(document.readyState==='loading'&&!window.NextAiTablePrepaint?.canPresent())return;
   if(kind==='orders'){
    const card=root.querySelector('.order-card'),bar=card?.querySelector('.order-toolbar');if(!card||!bar)return;card.classList.add('header-pilot-card');
    let line=copy.querySelector('.page-title-line');if(!line){line=document.createElement('div');line.className='page-title-line';move(copy.querySelector('h1'),line);copy.prepend(line);}

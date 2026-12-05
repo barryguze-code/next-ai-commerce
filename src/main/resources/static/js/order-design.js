@@ -35,18 +35,16 @@
     button.dataset.lockReady='true';const value=button.querySelector('.reference-value')?.textContent||'';const line=document.createElement('div');line.className='order-identifier-line';button.before(line);const copy=copyButton(value,button.closest('fieldset')?.querySelector('legend')?.textContent==='ASIN'?'ASIN':'item code');line.append(copy,button);button.classList.add('order-identifier-lock');button.prepend(icon(button.getAttribute('aria-pressed')==='true'?'06-locked':'05-unlocked'));
     const group=button.closest('fieldset');if(group?.querySelector('legend')?.textContent==='ASIN'){const a=row.querySelector('.order-marketplace-links a:is([title="Open the Amazon product page"],[data-tooltip="Open the Amazon product page"])')?.cloneNode(true);if(a){a.className='order-identifier-market';line.prepend(a);}}else{const mark=document.createElement('span');mark.className='order-identifier-market';mark.append(icon('sku-mapping'));line.prepend(mark);}
    });
-   const status=row.querySelector('.amazon-order-status');if(status&&!status.dataset.designReady){const label=status.textContent.trim(),normalized=label.toLowerCase().replace(/[^a-z]/g,'');let kind='other',file;
-    if(normalized==='pending'||normalized==='pendingavailability'){kind='pending';file='pending-final';}
+   const status=row.querySelector('.amazon-order-status');if(status&&!status.dataset.designReady){const label=status.textContent.trim(),normalized=(status.dataset.canonicalStatus||label).toLowerCase().replace(/[^a-z]/g,'');const platformPickup=status.dataset.platformPickup==='true'&&['pending','pendingavailability','unshipped','partiallyshipped','waitingforpickup','readyforpickup'].includes(normalized);let kind='other',file;
+    if(platformPickup){kind='pickup';file='waiting-for-pickup-truck';}
+    else if(normalized==='pending'||normalized==='pendingavailability'){kind='pending';file='pending-final';}
     else if(normalized.includes('waitingforpickup')||normalized==='readyforpickup'){kind='pickup';file='waiting-for-pickup-truck';}
     else if(normalized==='unshipped'||normalized==='partiallyshipped'){kind='unshipped';file='unshipped-final';}
     else if(/cancel|issue|exception|undeliver/.test(normalized))kind='issue';
     else if(normalized.startsWith('shipped')||['delivered','intransit','pickedup'].includes(normalized)){kind='shipped';file='shipped-final';}
     if(normalized==='delivered'||normalized.includes('deliveredtobuyer'))file='delivered';else if(normalized==='deliveryexception')file='delivery-exception';
-    const compact=normalized==='delivered'||normalized.includes('deliveredtobuyer')?'Delivered':normalized.includes('waitingforpickup')||normalized==='readyforpickup'?'Waiting for Pickup':label;if(compact!==label){status.textContent=compact;status.title=label;status.dataset.tooltip=label;status.setAttribute('aria-label',label);status.tabIndex=0;}status.dataset.tone=kind;if(file&&!status.querySelector('.order-status-art'))status.prepend(statusIcon(file));status.dataset.designReady='true';
+    const compact=platformPickup?'Awaiting pickup':normalized==='delivered'||normalized.includes('deliveredtobuyer')?'Delivered':normalized.includes('waitingforpickup')||normalized==='readyforpickup'?'Waiting for Pickup':label;if(compact!==label){status.textContent=compact;const detail=platformPickup?'Marked shipped in this platform; awaiting carrier pickup. Amazon status: '+label+'.':label;status.title=detail;status.dataset.tooltip=detail;status.setAttribute('aria-label',detail);status.tabIndex=0;}status.dataset.tone=kind;if(file&&!status.querySelector('.order-status-art'))status.prepend(statusIcon(file));status.dataset.designReady='true';
    }
-   const pickup=row.querySelector('.platform-pickup-label');
-   if(pickup&&status?.dataset.tone==='shipped')pickup.remove();
-   else if(pickup&&!pickup.querySelector('img'))pickup.prepend(statusIcon('waiting-for-pickup-truck'));
 
    const actions=row.querySelector('.item-actions');
    if(actions){

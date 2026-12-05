@@ -11,6 +11,8 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ResponseBody;
@@ -72,20 +74,42 @@ public class OrderController {
         catch(IllegalArgumentException e){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,e.getMessage());}
     }
 
+    // Keep direct callers on the normal full-page contract.
+    String orders(String status,String q,int page,Integer goToPage,int size,Authentication auth,HttpSession session,Model model,Map<String,String> smartParameters){
+        return orders(status,q,page,goToPage,size,auth,session,model,smartParameters,"");
+    }
+    String orders(String status,String q,int page,Integer goToPage,int size,Authentication auth,HttpSession session,Model model,Map<String,String> smartParameters,String streamRequest){
+        return orders(status,q,page,goToPage,size,auth,session,model,smartParameters,streamRequest,"");
+    }
+    String orders(String status,String q,int page,Integer goToPage,int size,Authentication auth,HttpSession session,Model model,Map<String,String> smartParameters,String streamRequest,String savedRows){
+        return orders(status,q,page,goToPage,size,auth,session,model,smartParameters,streamRequest,savedRows,"");
+    }
     @GetMapping("/app/orders") String orders(@RequestParam(defaultValue="ALL") String status,
             @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="0") int page,
             @RequestParam(required=false) Integer goToPage,
             @RequestParam(defaultValue=com.nextaicommerce.platform.web.TablePaging.DEFAULT_PARAMETER) int size,
-            Authentication auth,HttpSession session,Model model,@RequestParam Map<String,String> smartParameters){
+            Authentication auth,HttpSession session,Model model,@RequestParam Map<String,String> smartParameters,
+            @RequestHeader(name="X-Order-Stream",defaultValue="") String streamRequest,
+            @CookieValue(name="nextai.table.rows.orders",defaultValue="") String savedRows,
+            @CookieValue(name="orders_fulfillment",defaultValue="") String savedFulfillment){
         if(!PageController.addTenantModel(session,model))return "redirect:/app/select-account";
         PageController.addAccessModel(auth,model);model.addAttribute("selectedStatus",status.toUpperCase());model.addAttribute("query",q);
         UUID tenant=tenant(session);model.addAttribute("fedexAmazonSandbox",fedexAmazonSandbox&&workspace.canOperateAccount(tenant,auth.getName()));model.addAttribute("fedexSandboxLabelTest",fedexSandboxLabelTest&&workspace.canOperateAccount(tenant,auth.getName()));model.addAttribute("fedexSandboxRateOnly",fedexSandboxRateOnly&&workspace.canOperateAccount(tenant,auth.getName()));Object selected=session.getAttribute(AccountSelectionController.STORE_ID);
         if(!(selected instanceof UUID connection)){model.addAttribute("storeSelectionRequired",true);model.addAttribute("chooseStore",true);return "orders";}
         var identity=workspace.findConnection(tenant,connection);
-        if("SHOPIFY".equalsIgnoreCase(identity.channel())&&shopifyOrders!=null)
-            return shopifyOrders.show(tenant,connection,auth,status,q,goToPage==null?page:Math.max(0,goToPage-1),com.nextaicommerce.platform.web.TablePaging.size(size),model);
+        size=com.nextaicommerce.platform.web.TablePaging.preferred(size,smartParameters.containsKey("size"),savedRows);
+        model.addAttribute("orderSummaryAccount",tenant);model.addAttribute("orderSummaryStore",connection);model.addAttribute("orderSummaryProvider",identity.channel());model.addAttribute("orderSummaryScope",tenant+":"+connection+":"+auth.getName());
+        if("SHOPIFY".equalsIgnoreCase(identity.channel())&&shopifyOrders!=null){
+            String view=shopifyOrders.show(tenant,connection,auth,status,q,goToPage==null?page:Math.max(0,goToPage-1),com.nextaicommerce.platform.web.TablePaging.size(size),model);
+            return "refresh".equals(streamRequest)&&model.containsAttribute("shopifyOrdersPage")?"fragments/shopify-orders :: orders":view;
+        }
         model.addAttribute("vendors",Boolean.TRUE.equals(model.asMap().get("canEditCatalog"))&&catalog!=null?catalog.listVendorChoices(tenant):java.util.List.of());
         if(!"AMAZON".equalsIgnoreCase(identity.channel())){model.addAttribute("unsupportedChannel",true);return "orders";}
+        if(!smartParameters.containsKey("f_channel")&&java.util.List.of("FBA","FBM").contains(savedFulfillment)){
+            smartParameters=new java.util.LinkedHashMap<>(smartParameters);
+            smartParameters.put("f_channel",savedFulfillment);
+            model.addAttribute("orderRestoredFulfillment",savedFulfillment);
+        }
         model.addAttribute("localAmazonShippingRates",localManualOnly&&localShippingRatesTest&&workspace.canOperateAccount(tenant,auth.getName()));
         // Workspace advice has restored the authenticated account/store before this handler.
         if(feeVariances!=null&&feeVariances.visible())model.addAttribute("feeVarianceOrders",feeVariances.count(tenant,connection,false));
@@ -99,8 +123,6 @@ public class OrderController {
         if(!feeVarianceUi&&smartParameters.containsKey("f_fee_variance"))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         Map<String,String> smart;try{smart=OrderSmartFilters.clean(smartParameters);}catch(IllegalArgumentException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,ex.getMessage());}
         var orderPage=orders.orders(tenant,connection,status,q,requestedPage,com.nextaicommerce.platform.web.TablePaging.size(size),smart);var rows=orderPage.rows();
-        if(!q.isBlank()||!"ALL".equalsIgnoreCase(status)||smart.keySet().stream().anyMatch(k->k.startsWith("f_")&&!k.endsWith("_op")))
-            model.addAttribute("filteredSummary",orders.filteredSummary(tenant,connection,status,q,smart));
         var items=orders.itemsForOrders(tenant,connection,rows.stream().map(OrderRepository.OrderView::amazonOrderId).toList());
         if(smart.keySet().stream().anyMatch(k->k.startsWith("f_"))){var matches=orders.matchingItems(tenant,connection,rows.stream().map(OrderRepository.OrderView::amazonOrderId).toList(),smart);items.replaceAll((id,list)->list.stream().filter(item->matches.contains(item.id())).toList());}
         model.addAttribute("soldTotals",orders.soldTotals(tenant,connection,items.values().stream().flatMap(java.util.Collection::stream).map(OrderRepository.OrderItemView::sellerSku).distinct().toList()));
@@ -113,20 +135,16 @@ public class OrderController {
         model.addAttribute("refundHistory",refundHistory.fourWeeks(tenant,connection,items.values().stream().flatMap(java.util.Collection::stream).map(OrderRepository.OrderItemView::sellerSku).toList()));
         model.addAttribute("supplierVirtualOrders",supplierInventory==null?java.util.Set.of():supplierInventory.virtualOrders(tenant,connection));
         model.addAttribute("supplierOrderItems",supplierInventory==null?java.util.Map.of():supplierInventory.orderItems(tenant,connection));
-        model.addAttribute("orders",rows);model.addAttribute("orderPage",orderPage);model.addAttribute("itemsByOrder",items);var summary=orders.summary(tenant,connection);
+        model.addAttribute("orders",rows);model.addAttribute("orderPage",orderPage);model.addAttribute("itemsByOrder",items);
         model.addAttribute("threadsByOrder",collaboration==null?java.util.Map.of():collaboration.openSubjectSummaries(
             tenant,"ORDER",rows.stream().map(OrderRepository.OrderView::amazonOrderId).toList(),auth.getName()));
         model.addAttribute("orderStreamKey",orders.streamVersion(tenant,connection));
-        model.addAttribute("todayOrders",summary.todayOrders());model.addAttribute("todayUnits",summary.todayUnits());model.addAttribute("todaySales",summary.todaySales());
-        model.addAttribute("sales30Days",summary.sales30Days());model.addAttribute("liveCount",summary.live());
-        model.addAttribute("historicalCount",summary.historical());
-        var syncAvailability=manualSync.availability(tenant,connection);boolean fresh=summary.lastSyncedAt()!=null&&java.time.Duration.between(summary.lastSyncedAt(),java.time.Instant.now()).compareTo(java.time.Duration.ofMinutes(5))<0;
+        var syncAvailability=manualSync.availability(tenant,connection);
+        model.addAttribute("orderHeaderState",syncAvailability.stage());model.addAttribute("orderHeaderCompletedAt",syncAvailability.lastCompleted());model.addAttribute("orderHeaderTimezone",orderTime(identity.marketplaceId()).getZone().getId());
         model.addAttribute("orderSyncAvailable",syncAvailability.allowed());model.addAttribute("orderSyncActive",syncAvailability.activeRun()!=null);
-        model.addAttribute("orderSyncFresh",fresh);model.addAttribute("orderSyncRun",syncAvailability.activeRun());
-        model.addAttribute("lastOrderSync",summary.lastSyncedAt()==null?"Waiting for Amazon":
-            "Last Amazon order check · "+orderTime(identity.marketplaceId()).format(summary.lastSyncedAt()));
+        model.addAttribute("orderSyncRun",syncAvailability.activeRun());
         model.addAttribute("orderTime",orderTime(identity.marketplaceId()));
-        return "orders";
+        return "refresh".equals(streamRequest)?"orders :: orderStream":"orders";
     }
 
     static DateTimeFormatter orderTime(String marketplaceId){

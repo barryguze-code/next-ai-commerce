@@ -148,8 +148,8 @@ html[data-theme="dark"] .sku-workspace #marketplace-listings-table>tbody>.sku-fa
 
 /* Stable overview slot; the photographic frame follows intrinsic image proportions. */
 .sku-workspace #marketplace-listings-table>tbody>tr[data-sku] .table-overview-layout{display:grid!important;grid-template-columns:80px 34px;min-height:88px}
-.sku-workspace #marketplace-listings-table>tbody>tr[data-sku] .table-overview-picture:has(>img:not([hidden])){width:auto!important;height:auto!important;max-width:80px;max-height:88px;justify-self:center;padding:0;background:#fff;border-radius:min(18px,25%)}
-.sku-workspace #marketplace-listings-table>tbody>tr[data-sku] .table-overview-picture>img:not([hidden]){display:block;box-sizing:border-box;width:auto;height:auto;max-width:78px;max-height:86px;padding:0;margin:0;border:0;border-radius:0;object-fit:contain;object-position:center}
+.sku-workspace #marketplace-listings-table>tbody>tr[data-sku] .table-overview-picture:not(.platform-product-photo):has(>img:not([hidden])){width:auto!important;height:auto!important;max-width:80px;max-height:88px;justify-self:center;padding:0;background:#fff;border-radius:min(18px,25%)}
+.sku-workspace #marketplace-listings-table>tbody>tr[data-sku] .table-overview-picture:not(.platform-product-photo)>img:not([hidden]){display:block;box-sizing:border-box;width:auto;height:auto;max-width:78px;max-height:86px;padding:0;margin:0;border:0;border-radius:0;object-fit:contain;object-position:center}
 
 /* Compact product typography; keep complete titles readable at both levels. */
 .shopify-listings #marketplace-listings-table>tbody>tr[data-sku] .table-overview-picture.platform-product-photo{width:80px!important;height:80px!important;min-width:80px;min-height:80px}

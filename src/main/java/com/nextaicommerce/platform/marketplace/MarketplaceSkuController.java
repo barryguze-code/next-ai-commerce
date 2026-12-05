@@ -84,6 +84,7 @@ public class MarketplaceSkuController {
         }
 
         var connection = workspace.findConnection(tenantId, connectionId);
+        if("AMAZON".equalsIgnoreCase(connection.channel()))model.addAttribute("skuUpdateTimezone",com.nextaicommerce.platform.sync.AmazonMarketplaceTime.zone(connection.marketplaceId()).getId());
         if ("SHOPIFY".equalsIgnoreCase(connection.channel())) {
             model.addAttribute("skuUpdateTimezone",workspace.connectionTimezone(tenantId,connectionId));
             boolean administrator=authentication!=null&&authentication.getAuthorities().stream()

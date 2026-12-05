@@ -38,8 +38,8 @@ body.app-page [data-header-pilot]>.workspace-header>div:first-child:not(.header-
 [data-header-pilot] .page-header-meta{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}
 [data-header-pilot] .page-header-meta-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 body.app-page [data-header-pilot]>.workspace-header .page-intro{font-size:12px;line-height:1.45;margin:0}
-[data-header-pilot=orders] .order-toolbar,[data-header-pilot=collaboration] .header-pilot-card>.table-standard-toolbar{background:#F0F2F5}
-html[data-theme=dark] [data-header-pilot=orders] .order-toolbar,html[data-theme=dark] [data-header-pilot=collaboration] .header-pilot-card>.table-standard-toolbar{background:#202B37}
+[data-header-pilot=collaboration] .header-pilot-card>.table-standard-toolbar{background:#F0F2F5}
+html[data-theme=dark] [data-header-pilot=collaboration] .header-pilot-card>.table-standard-toolbar{background:#202B37}
 body.app-page [data-header-pilot] :is(.table-command-menu>summary.table-action-trigger,.table-shortcut-target,.table-action-shortcut){display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:40px;min-width:40px;height:40px;min-height:40px;padding:9px!important;border:1px solid var(--ui-action-line,#b8cff0);border-radius:10px;background:var(--ui-action-soft,#edf4ff);color:var(--ui-action-text,#2864b8)}
 body.app-page [data-header-pilot] :is(.table-command-menu>summary.table-action-trigger,.table-shortcut-target,.table-action-shortcut)>:is(img,svg){width:20px!important;height:20px!important;max-width:20px!important;max-height:20px!important}
 body.app-page [data-header-pilot=collaboration] .table-overview-picture img{padding:0!important;object-fit:contain}

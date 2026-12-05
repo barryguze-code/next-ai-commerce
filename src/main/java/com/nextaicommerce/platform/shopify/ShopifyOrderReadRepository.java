@@ -37,6 +37,8 @@ public class ShopifyOrderReadRepository {
         public boolean hasPrevious(){return page>0;}public boolean hasNext(){return page+1<totalPages();}
     }
     private final JdbcTemplate jdbc;private final ShopifyOrderInventory inventory;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.nextaicommerce.platform.config.PlatformReadCache tabReads;
     public ShopifyOrderReadRepository(JdbcTemplate jdbc,ShopifyOrderInventory inventory){this.jdbc=jdbc;this.inventory=inventory;}
     private void scope(UUID tenant){jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenant.toString());}
     private static String predicate(String status){return switch(status){
@@ -47,19 +49,19 @@ public class ShopifyOrderReadRepository {
         default->throw new IllegalArgumentException("Unsupported Shopify order view.");
     };}
     @Transactional(readOnly=true)
-    public List<Tab> tabs(UUID tenant,UUID connection){scope(tenant);var result=new ArrayList<Tab>();
+    public List<Tab> tabs(UUID tenant,UUID connection){scope(tenant);
+        // Whole-store display totals only, never inventory or action eligibility.
+        return tabReads==null?loadTabs(tenant,connection):tabReads.get(tenant,"shopify-order-tabs-v1",connection,()->loadTabs(tenant,connection));
+    }
+    private List<Tab> loadTabs(UUID tenant,UUID connection){var result=new ArrayList<Tab>();
         for(String key:List.of("ALL","UNSHIPPED","PENDING","SHIPPED","CANCELLED","NEEDS_MAPPING","INVENTORY_SHORTAGE","NEEDS_REVIEW")){
             Long count=jdbc.queryForObject("SELECT count(*) FROM shopify_orders o WHERE o.tenant_id=? AND o.marketplace_connection_id=? AND "+predicate(key),Long.class,tenant,connection);
             Long units=jdbc.queryForObject("SELECT coalesce(sum(l.ordered_quantity),0) FROM shopify_order_lines l JOIN shopify_orders o ON o.tenant_id=l.tenant_id AND o.marketplace_connection_id=l.marketplace_connection_id AND o.id=l.order_id WHERE o.tenant_id=? AND o.marketplace_connection_id=? AND "+predicate(key),Long.class,tenant,connection);
             result.add(new Tab(key,switch(key){case "ALL"->"All";case "PENDING"->"Pending";case "UNSHIPPED"->"Unshipped";case "SHIPPED"->"Shipped";case "UNFULFILLED"->"Unfulfilled";case "PARTIALLY_FULFILLED"->"Partially fulfilled";case "FULFILLED"->"Fulfilled";case "CANCELLED"->"Cancelled";case "NEEDS_MAPPING"->"Unmapped";case "INVENTORY_SHORTAGE"->"Inventory shortage";default->"Needs review";},count==null?0:count,units==null?0:units));
         }return List.copyOf(result);
     }
-    @Transactional(readOnly=true)
-    public Page page(UUID tenant,UUID connection,String status,String query,int requested,int size){
-        scope(tenant);if(!TABS.contains(status)||query.length()>250||size<1||size>250)throw new IllegalArgumentException("Unsupported Shopify order search.");
-        String shop=jdbc.queryForObject("SELECT marketplace_identifier FROM marketplace_connections WHERE tenant_id=? AND id=? AND channel='SHOPIFY'",String.class,tenant,connection);
-        shop=com.nextaicommerce.platform.web.ShopifyConnectionService.shopDomain(shop);
-        String filter="""
+    private static String searchFilter(String status){
+        return """
             FROM shopify_orders o WHERE o.tenant_id=? AND o.marketplace_connection_id=? AND (
             """+predicate(status)+"""
             ) AND (?='' OR o.order_name ILIKE ? ESCAPE '!' OR EXISTS(
@@ -73,6 +75,32 @@ public class ShopifyOrderReadRepository {
                     WHERE m.tenant_id=l.tenant_id AND m.marketplace_connection_id=l.marketplace_connection_id AND m.shopify_variant_id=l.variant_id AND m.status='ACTIVE'
                       AND concat_ws(' ',item.account_sku,offer.vendor_item_code) ILIKE ? ESCAPE '!'))))
             """;
+    }
+    public record SummaryOrder(String id,Instant created,String currency,boolean cancelled,boolean test,boolean complete,long units,BigDecimal sales,long pendingSales){}
+    /** Lazy summary only; uses the exact table status/search predicate and never allocates stock. */
+    @Transactional(readOnly=true)
+    public List<SummaryOrder> summaryOrders(UUID tenant,UUID connection,String status,String query,Instant since){
+        return summaryOrders(tenant,connection,status,query,since,null,0);
+    }
+    /** Bounded hourly window; the existing unbounded summary entry point retains its contract. */
+    @Transactional(readOnly=true)
+    public List<SummaryOrder> summaryOrders(UUID tenant,UUID connection,String status,String query,Instant since,Instant until,int maxRows){
+        scope(tenant);if(!TABS.contains(status)||query.length()>250)throw new IllegalArgumentException("Unsupported Shopify order search.");
+        String pattern="%"+query.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        var args=new ArrayList<Object>(List.of(tenant,connection,query,pattern,pattern,pattern));
+        String filter=searchFilter(status);if(since!=null){filter+=" AND o.source_created_at>=?";args.add(java.sql.Timestamp.from(since));}if(until!=null){filter+=" AND o.source_created_at<?";args.add(java.sql.Timestamp.from(until));}if(maxRows<0||maxRows>10001)throw new IllegalArgumentException("Unsupported summary bound.");
+        return jdbc.query("SELECT o.id,o.source_created_at,o.currency,o.cancelled_at IS NOT NULL,o.is_test,o.evidence_complete,"+
+            "(SELECT coalesce(sum(l.ordered_quantity),0) FROM shopify_order_lines l WHERE l.tenant_id=o.tenant_id AND l.marketplace_connection_id=o.marketplace_connection_id AND l.order_id=o.id),"+
+            "(SELECT sum(l.line_total) FROM shopify_order_lines l WHERE l.tenant_id=o.tenant_id AND l.marketplace_connection_id=o.marketplace_connection_id AND l.order_id=o.id AND l.currency=o.currency),"+
+            "(SELECT count(*) FROM shopify_order_lines l WHERE l.tenant_id=o.tenant_id AND l.marketplace_connection_id=o.marketplace_connection_id AND l.order_id=o.id AND (l.line_total IS NULL OR l.currency IS DISTINCT FROM o.currency)) "+filter+
+            " ORDER BY o.source_created_at,o.id"+(maxRows>0?" LIMIT "+maxRows:""),(r,n)->new SummaryOrder(r.getString(1),r.getTimestamp(2).toInstant(),r.getString(3),r.getBoolean(4),r.getBoolean(5),r.getBoolean(6),r.getLong(7),r.getBigDecimal(8),r.getLong(9)),args.toArray());
+    }
+    @Transactional(readOnly=true)
+    public Page page(UUID tenant,UUID connection,String status,String query,int requested,int size){
+        scope(tenant);if(!TABS.contains(status)||query.length()>250||size<1||size>250)throw new IllegalArgumentException("Unsupported Shopify order search.");
+        String shop=jdbc.queryForObject("SELECT marketplace_identifier FROM marketplace_connections WHERE tenant_id=? AND id=? AND channel='SHOPIFY'",String.class,tenant,connection);
+        shop=com.nextaicommerce.platform.web.ShopifyConnectionService.shopDomain(shop);
+        String filter=searchFilter(status);
         String pattern="%"+query.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
         Object[] args={tenant,connection,query,pattern,pattern,pattern};Long total=jdbc.queryForObject("SELECT count(*) "+filter,Long.class,args);
         long count=total==null?0:total;int page=(int)Math.min(Math.max(0,requested),Math.max(0,(count-1)/size));

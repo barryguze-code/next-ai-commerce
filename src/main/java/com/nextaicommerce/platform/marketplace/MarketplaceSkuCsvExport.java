@@ -92,6 +92,8 @@ public class MarketplaceSkuCsvExport {
         // Schema is computed from the complete set before publication, never from a current page.
         var prototype=emptySchema(components,currencies,hasFba);LinkedHashSet<String> selected=new LinkedHashSet<>();
         for(String group:request.columns())selected.addAll(prototype.get(group));
+        // Owner-required export field remains available even when its table column is hidden.
+        selected.addAll(prototype.get("shipping-template"));
         for(Row row:output)for(String c:currencies)for(String prefix:List.of("Refund amount ","Refund units ")){String field=prefix+c+" (4 weeks)";if(((Number)row.fields().get("Refund records with unknown currency")).longValue()>0)number(row.fields(),field,null,"UNKNOWN");else if(!row.fields().containsKey(field))number(row.fields(),field,BigDecimal.ZERO,"UNKNOWN");}
         List<String> headers=List.copyOf(selected);ByteArrayOutputStream bytes=new ByteArrayOutputStream();write(bytes,"\uFEFF");writeRecord(bytes,headers);
         for(Row row:output){check(deadline);writeRecord(bytes,headers.stream().map(k->row.fields().get(k)).toList());}

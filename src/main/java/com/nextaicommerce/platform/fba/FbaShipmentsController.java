@@ -125,6 +125,7 @@ public class FbaShipmentsController {
             model.addAttribute("shipments",new FbaReadRepository.ShipmentPage(java.util.List.of(),0,0,25));return "fba-shipments";
         }
         var store=workspace.findConnection(tenant,connection);
+        model.addAttribute("headerTimezone",com.nextaicommerce.platform.sync.AmazonMarketplaceTime.zone(store.marketplaceId()).getId());
         model.addAttribute("fbaConnectionId",connection);model.addAttribute("canManageDepletion",auth.getAuthorities().stream().anyMatch(a->java.util.Set.of("ROLE_PLATFORM_ADMIN","ROLE_OWNER","ROLE_ADMIN").contains(a.getAuthority())));
         model.addAttribute("fbaTabs",views.tabs(tenant,connection,auth.getName()));
         model.addAttribute("fbaWarehouses",catalog.listWarehouses(tenant));
