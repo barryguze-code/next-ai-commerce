@@ -11,14 +11,11 @@ import org.springframework.ui.Model;
 @ControllerAdvice
 public class WorkspaceModelAdvice {
     private final WorkspaceAccessRepository repository;
-    private final com.nextaicommerce.platform.orders.OrderSummaryWarmer summaries;
     @org.springframework.beans.factory.annotation.Value("${app.fba.replenishment-enabled:false}") private boolean fbaReplenishmentEnabled;
     @ModelAttribute("fbaReplenishmentEnabled") boolean fbaReplenishmentEnabled(){return fbaReplenishmentEnabled;}
 
-    WorkspaceModelAdvice(WorkspaceAccessRepository repository) { this(repository,null); }
-    @org.springframework.beans.factory.annotation.Autowired
-    WorkspaceModelAdvice(WorkspaceAccessRepository repository,com.nextaicommerce.platform.orders.OrderSummaryWarmer summaries) {
-        this.repository = repository;this.summaries=summaries;
+    WorkspaceModelAdvice(WorkspaceAccessRepository repository) {
+        this.repository = repository;
     }
 
     @ModelAttribute
@@ -61,10 +58,6 @@ public class WorkspaceModelAdvice {
             accountOptions.stream().flatMap(account -> account.stores().stream())
                 .filter(store -> store.id().equals(storeId)).findFirst()
                 .ifPresent(store -> model.addAttribute("selectedStore", store));
-            if(summaries!=null&&selectedAccountId instanceof java.util.UUID tenantId)accountOptions.stream()
-                .filter(account->account.id().equals(tenantId)).flatMap(account->account.stores().stream())
-                .filter(store->store.id().equals(storeId)).findFirst()
-                .ifPresent(store->summaries.register(tenantId,storeId,store.channel()));
         }
     }
 

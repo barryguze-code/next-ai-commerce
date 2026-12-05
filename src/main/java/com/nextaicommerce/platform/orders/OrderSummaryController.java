@@ -7,6 +7,7 @@ public class OrderSummaryController {
  @org.springframework.beans.factory.annotation.Autowired private OrderSummaryChartService charts;
  @org.springframework.beans.factory.annotation.Autowired private OrderSummaryHourlyService hourly;
  @org.springframework.beans.factory.annotation.Autowired private OrderSummaryReadCache chartCache;
+ @org.springframework.beans.factory.annotation.Autowired private OrderSummaryWarmer chartWarmer;
  private final OrderSummaryService summaries;private final WorkspaceAccessRepository access;
  @org.springframework.beans.factory.annotation.Value("${app.shopify.orders.enabled:false}")private boolean shopifyEnabled;
  public OrderSummaryController(OrderSummaryService s,WorkspaceAccessRepository a){summaries=s;access=a;}
@@ -34,6 +35,7 @@ public class OrderSummaryController {
   var identity=access.findConnection(expectedAccount,expectedStore);if("SHOPIFY".equals(identity.channel())&&!shopifyEnabled)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
   try{String timezone=access.connectionTimezone(expectedAccount,expectedStore);var day=java.time.LocalDate.now(java.time.ZoneId.of(timezone));var result=chartCache.getPeriod(expectedAccount,expectedStore,identity.channel(),timezone,day,"period:"+range,refreshAfter,()->charts.read(expectedAccount,expectedStore,identity.channel(),timezone,range,day));
    if(!expectedAccount.equals(session.getAttribute(AccountSelectionController.TENANT_ID))||!expectedStore.equals(session.getAttribute(AccountSelectionController.STORE_ID)))throw new ResponseStatusException(HttpStatus.CONFLICT,"Workspace changed.");
+   chartWarmer.register(expectedAccount,expectedStore,identity.channel(),range);
    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
     .header("X-Order-Summary-Snapshot",result.token().toString())
     .header("X-Order-Summary-Updated-At",result.completedAt().toString())

@@ -7,8 +7,6 @@ import java.util.concurrent.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -24,8 +22,8 @@ public class OrderSummaryWarmer {
     private record Scope(UUID tenant,UUID store,String provider) {}
     private record Connection(String provider,String timezone) {}
     private static final class Registration {
-        Instant seen,next=Instant.EPOCH;boolean authorized,retrying;String timezone;LocalDate day;
-        Registration(Instant seen,boolean authorized){this.seen=seen;this.authorized=authorized;}
+        final Map<String,Instant> ranges=new LinkedHashMap<>();
+        Instant next=Instant.EPOCH;boolean retrying;String timezone;LocalDate day;
     }
     private final LinkedHashMap<Scope,Registration> scopes=new LinkedHashMap<>(32,.75f,false);
     private final Set<Scope> queued=new HashSet<>();
@@ -33,49 +31,33 @@ public class OrderSummaryWarmer {
         new ArrayBlockingQueue<>(8),task->{var thread=new Thread(task,"orders-summary-preparation");thread.setDaemon(true);return thread;},new ThreadPoolExecutor.AbortPolicy());
     private final JdbcTemplate jdbc;private final TransactionTemplate reads;
     private final OrderSummaryReadCache cache;private final OrderSummaryChartService charts;
-    private final boolean shopifyEnabled,schedulingEnabled,localManual;
+    private final boolean shopifyEnabled;
     public OrderSummaryWarmer(JdbcTemplate jdbc,PlatformTransactionManager manager,OrderSummaryReadCache cache,
             OrderSummaryChartService charts,@Value("${app.shopify.orders.enabled:false}")boolean shopifyEnabled,
             @Value("${app.scheduling.enabled:true}")boolean schedulingEnabled,
             @Value("${app.local.manual-sync-only:false}")boolean localManual){
         this.jdbc=jdbc;this.cache=cache;this.charts=charts;this.shopifyEnabled=shopifyEnabled;
-        this.schedulingEnabled=schedulingEnabled;this.localManual=localManual;
+        // Retain constructor compatibility; scheduling remains governed by the existing processor.
         reads=new TransactionTemplate(manager);reads.setReadOnly(true);reads.setTimeout(10);
     }
-    /** Called only after the normal workspace model has established this selected store's access. */
-    public void register(UUID tenant,UUID store,String provider){register(tenant,store,provider,true);}
-    private void register(UUID tenant,UUID store,String provider,boolean authorized){
-        if(!cache.periodCachingEnabled()||tenant==null||store==null||!supported(provider))return;
+    /** Record only a period successfully served after the normal HTTP authorization/session checks.
+     * Registration is metadata-only; its cold calculation has already completed on demand. */
+    public void register(UUID tenant,UUID store,String provider,String range){
+        if(!cache.periodCachingEnabled()||tenant==null||store==null||!supported(provider)||!RANGES.contains(range))return;
         var scope=new Scope(tenant,store,provider);var now=Instant.now();
         synchronized(scopes){
-            var entry=scopes.get(scope);
+            var entry=scopes.remove(scope);
             if(entry==null){
-                if(scopes.size()>=MAX_SCOPES){
-                    Scope oldest=scopes.entrySet().stream().filter(e->!e.getValue().authorized).map(Map.Entry::getKey).findFirst().orElse(null);
-                    if(oldest==null&&!authorized)return;
-                    scopes.remove(oldest==null?scopes.keySet().iterator().next():oldest);
-                }
-                entry=new Registration(now,authorized);scopes.put(scope,entry);
-            }else{entry.seen=now;entry.authorized|=authorized;if(authorized){scopes.remove(scope);scopes.put(scope,entry);}}
+                if(scopes.size()>=MAX_SCOPES)scopes.remove(scopes.keySet().iterator().next());
+                entry=new Registration();entry.next=now.plusSeconds(60);
+            }
+            entry.ranges.put(range,now);scopes.put(scope,entry);
         }
-        enqueue(scope);
     }
     private boolean supported(String provider){return "AMAZON".equals(provider)||shopifyEnabled&&"SHOPIFY".equals(provider);}
-    @EventListener(ApplicationReadyEvent.class)
-    public void bootstrap(){
-        if(!schedulingEnabled||localManual||!cache.periodCachingEnabled())return;
-        try{worker.execute(()->{
-            try{
-                List<UUID> tenants=reads.execute(s->jdbc.queryForList("SELECT id FROM tenants WHERE status='ACTIVE' ORDER BY id LIMIT 32",UUID.class));
-                int count=0;
-                for(UUID tenant:Objects.requireNonNull(tenants)){
-                    int remaining=MAX_SCOPES-count;if(remaining==0||Thread.currentThread().isInterrupted())break;
-                    var stores=reads.execute(s->{context(tenant);return jdbc.query("SELECT id,channel FROM marketplace_connections WHERE tenant_id=? AND status='ACTIVE' AND (channel='AMAZON' OR (? AND channel='SHOPIFY')) ORDER BY id LIMIT ?",(r,n)->new Scope(tenant,r.getObject(1,UUID.class),r.getString(2)),tenant,shopifyEnabled,remaining);});
-                    for(var scope:Objects.requireNonNull(stores))if(supported(scope.provider())){register(scope.tenant(),scope.store(),scope.provider(),false);count++;}
-                }
-                log.info("Orders summary bootstrap registered {} bounded store scopes",count);
-            }catch(RuntimeException failure){log.warn("Orders summary bootstrap failed: {}",failure.getClass().getSimpleName());}
-        });}catch(RejectedExecutionException ignored){/* Existing authorized navigation still registers scopes. */}
+    private void expire(Instant now){
+        scopes.values().forEach(entry->entry.ranges.entrySet().removeIf(range->!range.getValue().plus(Duration.ofHours(2)).isAfter(now)));
+        scopes.entrySet().removeIf(entry->entry.getValue().ranges.isEmpty());
     }
     /** Scheduler only admits finite work; financial reads never occupy its shared thread. */
     @Scheduled(initialDelay=30000,fixedDelay=30000)
@@ -83,8 +65,7 @@ public class OrderSummaryWarmer {
         if(!cache.periodCachingEnabled())return;
         List<Scope> active;var now=Instant.now();
         synchronized(scopes){
-            scopes.entrySet().removeIf(e->e.getValue().seen.plus(Duration.ofHours(2)).isBefore(now));
-            active=scopes.entrySet().stream().sorted(Comparator.comparing((Map.Entry<Scope,Registration> e)->!e.getValue().authorized)).map(Map.Entry::getKey).toList();
+            expire(now);active=List.copyOf(scopes.keySet());
         }
         for(var scope:active)enqueue(scope);
     }
@@ -100,7 +81,8 @@ public class OrderSummaryWarmer {
     }
     private void context(UUID tenant){jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenant.toString());}
     private void prepare(Scope scope){
-        synchronized(scopes){if(!scopes.containsKey(scope))return;}
+        List<String> activeRanges;
+        synchronized(scopes){expire(Instant.now());var entry=scopes.get(scope);if(entry==null)return;activeRanges=List.copyOf(entry.ranges.keySet());}
         if(!cache.periodCachingEnabled()||Thread.currentThread().isInterrupted())return;
         int refreshed=0,reused=0,failed=0;
         try{
@@ -108,8 +90,9 @@ public class OrderSummaryWarmer {
             if(connection==null||!scope.provider().equals(connection.provider())||!supported(connection.provider())){synchronized(scopes){scopes.remove(scope);}return;}
             String timezone;try{timezone=ZoneId.of(connection.timezone()).getId();}catch(RuntimeException invalid){timezone="UTC";}
             final String zone=timezone;LocalDate day=LocalDate.now(ZoneId.of(zone));
-            for(String range:RANGES){
+            for(String range:activeRanges){
                 if(Thread.currentThread().isInterrupted())break;
+                synchronized(scopes){var entry=scopes.get(scope);var used=entry==null?null:entry.ranges.get(range);if(used==null||!used.plus(Duration.ofHours(2)).isAfter(Instant.now()))continue;}
                 try{
                     var snapshot=cache.preparePeriod(scope.tenant(),scope.store(),scope.provider(),zone,day,"period:"+range,
                         ()->charts.read(scope.tenant(),scope.store(),scope.provider(),zone,range,day));
