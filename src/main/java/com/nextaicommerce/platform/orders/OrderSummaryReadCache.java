@@ -46,7 +46,7 @@ public class OrderSummaryReadCache {
     }
 
     /** Retain a dated display snapshot across commits, then coalesce one requested refresh.
-     * Commit generation marks it stale; it never evicts the usable snapshot or grants access.
+     * Completed-day snapshots refresh by age, not unrelated transaction generations.
      * Callers authorize each read and must not use this projection for business validation. */
     @SuppressWarnings("unchecked")
     public <T> Period<T> getPeriod(UUID tenant,UUID store,String provider,String timezone,
@@ -71,6 +71,13 @@ public class OrderSummaryReadCache {
         });
         return period(value,loaded.get()?(refreshAfter==null?"miss":"refresh"):"hit");
     }
+    public boolean periodCachingEnabled(){return changes.enabled();}
+    /** DB-only preparers share exactly the same key, TTL, coalescing and failure semantics. */
+    public <T> Period<T> preparePeriod(UUID tenant,UUID store,String provider,String timezone,
+            LocalDate day,String selection,Supplier<T> loader){
+        Period<T> snapshot=getPeriod(tenant,store,provider,timezone,day,selection,null,loader);
+        return snapshot.stale()?getPeriod(tenant,store,provider,timezone,day,selection,snapshot.token(),loader):snapshot;
+    }
     private boolean valid(Snapshot snapshot){
         return snapshot!=null&&ticker.read()-snapshot.createdNanos()<Duration.ofHours(1).toNanos();
     }
@@ -82,6 +89,6 @@ public class OrderSummaryReadCache {
     @SuppressWarnings("unchecked")
     private <T> Period<T> period(Snapshot value,String state){
         return new Period<>((T)value.value(),value.token(),value.completedAt(),
-            value.generation()!=changes.generation(),state);
+            ticker.read()-value.createdNanos()>=Duration.ofMinutes(50).toNanos(),state);
     }
 }

@@ -16,7 +16,11 @@ public class OrderSummaryChartService {
  public OrderSummaryChartService(JdbcTemplate j,ShopifyOrderReadRepository s,ProfitRepository a,ShopifyOrderProfitRepository p){jdbc=j;shopify=s;amazonProfit=a;shopifyProfit=p;}
  @Transactional(readOnly=true,timeout=60)
  public Result read(UUID tenant,UUID store,String provider,String timezone,String range){
-  ZoneId zone=ZoneId.of(timezone);LocalDate today=LocalDate.now(zone),end=today.plusDays(1),start=switch(range){case "7d"->today.minusDays(6);case "30d"->today.minusDays(29);case "this-month"->today.withDayOfMonth(1);case "last-month"->today.withDayOfMonth(1).minusMonths(1);default->throw new IllegalArgumentException("Choose a supported date range.");};
+  return read(tenant,store,provider,timezone,range,LocalDate.now(ZoneId.of(timezone)));
+ }
+ @Transactional(readOnly=true,timeout=60)
+ public Result read(UUID tenant,UUID store,String provider,String timezone,String range,LocalDate today){
+  ZoneId zone=ZoneId.of(timezone);Objects.requireNonNull(today);LocalDate end=today,start=switch(range){case "7d"->today.minusDays(7);case "30d"->today.minusDays(30);case "this-month"->today.withDayOfMonth(1);case "last-month"->today.withDayOfMonth(1).minusMonths(1);default->throw new IllegalArgumentException("Choose a supported date range.");};
   if(range.equals("last-month"))end=today.withDayOfMonth(1);
   jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenant.toString());
   List<ShopifyOrderReadRepository.SummaryOrder> rows;
@@ -45,6 +49,6 @@ public class OrderSummaryChartService {
   for(int i=0;i<keys.size();i+=100){var batch=keys.subList(i,Math.min(i+100,keys.size()));views.putAll("AMAZON".equals(provider)?amazonProfit.orders(tenant,store,batch):shopifyProfit.orders(tenant,store,batch));}
   var grouped=new HashMap<LocalDate,List<ShopifyOrderReadRepository.SummaryOrder>>();for(var row:rows)grouped.computeIfAbsent(LocalDate.ofInstant(row.created(),zone),k->new ArrayList<>()).add(row);
   var days=new ArrayList<Point>();for(LocalDate day=start;day.isBefore(end);day=day.plusDays(1)){var values=grouped.getOrDefault(day,List.of());var volume=OrderSummaryService.volume(values);days.add(new Point(day,volume.orders(),volume.units(),volume.sales(),OrderSummaryService.profit(values,views)));}
-  return new Result(tenant,store,provider,range,timezone,start,end,List.copyOf(days),OrderSummaryService.volume(rows),OrderSummaryService.profit(rows,views),"Store-wide calendar days in "+timezone+"; includes today for the last 7/30 days. Cancelled/test orders excluded. Existing current-cost estimates; incomplete amounts stay pending. Refunds remain a separate 30-day view. No currency conversion.");
+  return new Result(tenant,store,provider,range,timezone,start,end,List.copyOf(days),OrderSummaryService.volume(rows),OrderSummaryService.profit(rows,views),"Store-wide completed calendar days in "+timezone+"; Today is shown separately. Cancelled/test orders excluded. Existing current-cost estimates; incomplete amounts stay pending. Refunds remain a separate 30-day view. No currency conversion.");
  }
 }

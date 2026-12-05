@@ -32,7 +32,7 @@ public class OrderSummaryController {
   boolean admin=auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_PLATFORM_ADMIN"))&&access.isCurrentPlatformAdmin(auth.getName());
   if(access.listAccountOptions(auth.getName(),admin).stream().filter(a->a.id().equals(expectedAccount)).flatMap(a->a.stores().stream()).noneMatch(s->s.id().equals(expectedStore)))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
   var identity=access.findConnection(expectedAccount,expectedStore);if("SHOPIFY".equals(identity.channel())&&!shopifyEnabled)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-  try{String timezone=access.connectionTimezone(expectedAccount,expectedStore);var day=java.time.LocalDate.now(java.time.ZoneId.of(timezone));var result=chartCache.getPeriod(expectedAccount,expectedStore,identity.channel(),timezone,day,"period:"+range,refreshAfter,()->charts.read(expectedAccount,expectedStore,identity.channel(),timezone,range));
+  try{String timezone=access.connectionTimezone(expectedAccount,expectedStore);var day=java.time.LocalDate.now(java.time.ZoneId.of(timezone));var result=chartCache.getPeriod(expectedAccount,expectedStore,identity.channel(),timezone,day,"period:"+range,refreshAfter,()->charts.read(expectedAccount,expectedStore,identity.channel(),timezone,range,day));
    if(!expectedAccount.equals(session.getAttribute(AccountSelectionController.TENANT_ID))||!expectedStore.equals(session.getAttribute(AccountSelectionController.STORE_ID)))throw new ResponseStatusException(HttpStatus.CONFLICT,"Workspace changed.");
    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
     .header("X-Order-Summary-Snapshot",result.token().toString())
