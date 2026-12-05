@@ -96,6 +96,7 @@ if(movementTarget)new MutationObserver(()=>movementTarget.querySelectorAll(".his
   window.loadInventoryMovements=async function(row,mode="item",page=0){
     request?.abort();request=new AbortController();const controller=request;
     const target=document.getElementById("history-movements");selectedScope=mode;
+    const previousCoverage=title.querySelector('[data-inventory-oos-count]');if(previousCoverage){previousCoverage.hidden=true;previousCoverage.textContent='';previousCoverage.removeAttribute('aria-label');}
     scope.querySelectorAll("button").forEach(button=>{const active=button.dataset.historyScope===mode;button.classList.toggle("active",active);button.setAttribute("aria-pressed",String(active));});
     target.querySelector('[data-history-more]')?.remove();
     const feedback=document.createElement("div");feedback.className="history-loading";feedback.textContent="Loading inventory movements…";
@@ -106,18 +107,23 @@ if(movementTarget)new MutationObserver(()=>movementTarget.querySelectorAll(".his
       const response=await fetch('/app/inventory/'+encodeURIComponent(row.dataset.item)+'/movements?'+params,{signal:controller.signal,headers:{Accept:"application/json"}});
       if(!response.ok)throw new Error();
       const rows=await response.json();if(controller.signal.aborted)return;feedback.remove();
+      let oos=title.querySelector('[data-inventory-oos-count]');if(!oos){oos=document.createElement('small');oos.dataset.inventoryOosCount='';title.append(oos);}
+      const eventCount=Number(response.headers.get('X-Inventory-Oos-Events')),coverage=response.headers.get('X-Inventory-Oos-Coverage');
+      oos.hidden=!coverage||!Number.isSafeInteger(eventCount)||eventCount<0;oos.textContent=oos.hidden?'':'Out of stock · '+eventCount+' recorded '+(eventCount===1?'event':'events');
+      if(!oos.hidden)oos.setAttribute('aria-label',oos.textContent+' · Recording started '+formatHistoryDate(coverage));else oos.removeAttribute('aria-label');
       const previouslyLoaded=target.querySelectorAll('.history-movement').length;
       for(const m of rows){
-        const article=document.createElement("article");article.className="history-movement "+(Number(m.quantity)>0?"incoming":"outgoing");article.dataset.clarified="true";
+        const article=document.createElement("article");article.className="history-movement "+(m.informational?"history-information":Number(m.quantity)>0?"incoming":"outgoing");article.dataset.clarified="true";
         const batch=m.expirationDate?' · Batch '+escapeHistory(formatCalendarDate(m.expirationDate)):' · FIFO batch';
         const reference=m.sourceReference&&m.sourceType!=="PHYSICAL_COUNT"?' · '+escapeHistory(m.sourceReference):'';
         article.innerHTML='<span>'+escapeHistory(m.movementLabel)+'</span><div><strong>'+escapeHistory(m.description||m.sourceLabel)+'</strong><small>'+formatHistoryDate(m.occurredAt)+batch+reference+'</small></div><b>'+(Number(m.quantity)>0?'+':'')+Math.round(Number(m.quantity))+' each</b><em>'+(m.currency&&m.unitCost!=null?escapeHistory(m.currency)+' '+Number(m.unitCost).toFixed(2):'Not valued')+'</em>';
+        if(m.informational){const detail=document.createElement('div'),label=document.createElement('div'),date=document.createElement('small');label.textContent='Available stock reached zero';date.textContent=formatHistoryDate(m.occurredAt);detail.append(label,date);article.replaceChildren(detail);article.style.gridTemplateColumns='minmax(0,1fr)';}
         if(m.wholeCases){const note=document.createElement('small');note.className='cell-note history-case-equivalent';note.textContent=m.wholeCases;note.title='Equivalent using current case pack';note.setAttribute('aria-label',m.wholeCases+' · Equivalent using current case pack');article.querySelector('b').append(note);}
-        window.NextAiLedgerDesignPreview?.decorateMovement(article,m);target.append(article);
+        if(!m.informational)window.NextAiLedgerDesignPreview?.decorateMovement(article,m);target.append(article);
       }
       if(!target.children.length){feedback.textContent=mode==="received"?"No receipts recorded for this item.":"No movements recorded for "+(mode==="item"?"this item.":"this batch.");target.append(feedback);}
       if(page>0&&rows.length)target.dispatchEvent(new CustomEvent('inventory:movements-appended',{detail:{previousCount:previouslyLoaded}}));
-      const firstNew=page>0&&rows.length>0?[...target.querySelectorAll('.history-movement')].slice(-rows.length)[0]:null;if(firstNew)requestAnimationFrame(()=>firstNew.scrollIntoView({block:'nearest'}));let loadedStatus=target.querySelector('.history-loaded-count');if(!loadedStatus){loadedStatus=document.createElement('p');loadedStatus.className='history-loaded-count';loadedStatus.setAttribute('role','status');target.append(loadedStatus);}target.append(loadedStatus);loadedStatus.textContent=target.querySelectorAll('.history-movement').length+' movements loaded'+(rows.length<100?' · All movements loaded':'');
+      const firstNew=page>0&&rows.length>0?[...target.querySelectorAll('.history-movement')].slice(-rows.length)[0]:null;if(firstNew)requestAnimationFrame(()=>firstNew.scrollIntoView({block:'nearest'}));let loadedStatus=target.querySelector('.history-loaded-count');if(!loadedStatus){loadedStatus=document.createElement('p');loadedStatus.className='history-loaded-count';loadedStatus.setAttribute('role','status');target.append(loadedStatus);}target.append(loadedStatus);loadedStatus.textContent=target.querySelectorAll('.history-movement').length+' entries loaded'+(rows.length<100?' · All entries loaded':'');
       if(rows.length===100){const more=document.createElement("button");more.type="button";more.className="secondary-button history-load-more";more.dataset.historyMore="";more.textContent="Load more movements";more.onclick=()=>{more.disabled=true;more.textContent='Loading movements…';window.loadInventoryMovements(row,mode,page+1);};target.append(more);}
     }catch(error){
       if(error.name==="AbortError")return;

@@ -47,4 +47,6 @@ public class PlatformReadCache {
     }
     public com.github.benmanes.caffeine.cache.stats.CacheStats stats(){return cache.stats();}
     public long estimatedSize(){cache.cleanUp();return cache.estimatedSize();}
+    public long generation(){return generation.get();}
+    public boolean enabled(){return enabled;}
 }

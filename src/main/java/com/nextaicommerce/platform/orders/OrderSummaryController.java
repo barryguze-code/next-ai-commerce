@@ -6,6 +6,7 @@ public class OrderSummaryController {
  @org.springframework.beans.factory.annotation.Value("${app.amazon.fee-variance-ui-enabled:false}")private boolean feeVarianceUi;
  @org.springframework.beans.factory.annotation.Autowired private OrderSummaryChartService charts;
  @org.springframework.beans.factory.annotation.Autowired private OrderSummaryHourlyService hourly;
+ @org.springframework.beans.factory.annotation.Autowired private OrderSummaryReadCache chartCache;
  private final OrderSummaryService summaries;private final WorkspaceAccessRepository access;
  @org.springframework.beans.factory.annotation.Value("${app.shopify.orders.enabled:false}")private boolean shopifyEnabled;
  public OrderSummaryController(OrderSummaryService s,WorkspaceAccessRepository a){summaries=s;access=a;}
@@ -31,7 +32,7 @@ public class OrderSummaryController {
   boolean admin=auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_PLATFORM_ADMIN"))&&access.isCurrentPlatformAdmin(auth.getName());
   if(access.listAccountOptions(auth.getName(),admin).stream().filter(a->a.id().equals(expectedAccount)).flatMap(a->a.stores().stream()).noneMatch(s->s.id().equals(expectedStore)))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
   var identity=access.findConnection(expectedAccount,expectedStore);if("SHOPIFY".equals(identity.channel())&&!shopifyEnabled)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-  try{var result=charts.read(expectedAccount,expectedStore,identity.channel(),access.connectionTimezone(expectedAccount,expectedStore),range);
+  try{String timezone=access.connectionTimezone(expectedAccount,expectedStore);var day=java.time.LocalDate.now(java.time.ZoneId.of(timezone));var result=chartCache.get(expectedAccount,expectedStore,identity.channel(),timezone,day,"period:"+range,()->charts.read(expectedAccount,expectedStore,identity.channel(),timezone,range));
    if(!expectedAccount.equals(session.getAttribute(AccountSelectionController.TENANT_ID))||!expectedStore.equals(session.getAttribute(AccountSelectionController.STORE_ID)))throw new ResponseStatusException(HttpStatus.CONFLICT,"Workspace changed.");
    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
   }catch(IllegalArgumentException invalid){return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,invalid.getMessage()));}

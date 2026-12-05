@@ -164,10 +164,13 @@ public class InventoryRepository {
         }
         public String occurredDisplay(){return LEDGER_TIME.format(occurredAt.atZone(ZoneId.systemDefault()));}
         public String quantityUnits(){
+            if(informational())return "";
             String units=quantity.abs().setScale(0,java.math.RoundingMode.HALF_UP).toPlainString();
             return quantity.signum()==0?"0":quantity.signum()>0?"+"+units:"-"+units;
         }
+        public boolean informational(){return "AVAILABILITY_EVENT".equals(sourceType);}
         public String movementLabel(){
+            if(informational())return "Available stock reached zero";
             if("LOCATION_TRANSFER".equals(sourceType)&&notes!=null&&notes.startsWith("Location corrected"))return "Location corrected";
             if("PHYSICAL_COUNT".equals(sourceType)||isPhysicalCountNote())return "Physical count";
             if("ADJUSTMENT".equals(entryType)&&"ADJUSTMENT".equals(sourceType)&&quantity.signum()<0&&notes!=null){
@@ -193,6 +196,7 @@ public class InventoryRepository {
             default -> title(entryType);
         };}
         public String sourceLabel(){
+            if(informational())return "Availability";
             if("PHYSICAL_COUNT".equals(sourceType)||isPhysicalCountNote())return "Physical count";
             if("ADJUSTMENT".equals(entryType)&&"ADJUSTMENT".equals(sourceType)&&quantity.signum()<0&&notes!=null){
                 if(notes.equals("removal · Disposed")||notes.startsWith("removal · Disposed · "))return "Disposed";
@@ -1146,6 +1150,15 @@ public class InventoryRepository {
                 rs.getString(4)!=null&&rs.getString(4).toUpperCase(java.util.Locale.ROOT).contains("AMAZON")),tenantId,itemId);
     }
 
+    public record OutOfStockCoverage(long recordedEvents,Instant startedAt){}
+    @Transactional(readOnly=true)
+    public OutOfStockCoverage outOfStockCoverage(UUID tenantId,UUID itemId){
+        jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenantId.toString());
+        return jdbc.queryForObject("""
+            SELECT (SELECT count(*) FROM inventory_out_of_stock_events WHERE tenant_id=? AND account_catalog_item_id=?),
+             (SELECT coverage_started_at FROM inventory_availability_state WHERE tenant_id=? AND account_catalog_item_id=?)
+            """,(rs,n)->new OutOfStockCoverage(rs.getLong(1),rs.getTimestamp(2)==null?null:rs.getTimestamp(2).toInstant()),tenantId,itemId,tenantId,itemId);
+    }
     @Transactional(readOnly=true)
     public LedgerSummary ledgerSummary(UUID tenantId){
         jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenantId.toString());
@@ -1168,7 +1181,7 @@ public class InventoryRepository {
         String pattern="%"+query+"%";
         int pageSize=Math.max(10,Math.min(requestedPageSize,200));
         String joins="""
-            FROM inventory_ledger_entries ledger
+            FROM inventory_history_rows ledger
             JOIN account_catalog_items item ON item.tenant_id=ledger.tenant_id AND item.id=ledger.account_catalog_item_id
             JOIN global_catalog_products product ON product.id=item.global_product_id
             LEFT JOIN LATERAL (SELECT identifier_value FROM global_product_identifiers gi
@@ -1234,12 +1247,12 @@ public class InventoryRepository {
     public List<LedgerView> movements(UUID tenantId,UUID itemId,LocalDate expirationDate,UUID locationId,boolean allItems,int page,boolean receivedOnly){
         var args=new java.util.ArrayList<Object>();args.add(tenantId);args.add(itemId);
         String filter=receivedOnly?" AND entry_type='RECEIPT'":"";
-        if(!allItems){filter+=" AND expiration_date IS NOT DISTINCT FROM ?";args.add(expirationDate);}
+        if(!allItems){filter+=" AND source_type<>'AVAILABILITY_EVENT'";filter+=" AND expiration_date IS NOT DISTINCT FROM ?";args.add(expirationDate);}
         if(!allItems&&locationId!=null){filter+=" AND location_id=?";args.add(locationId);}
         args.add((long)Math.max(0,Math.min(10000,page))*100);
         jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenantId.toString());
         return jdbc.query("""
-            WITH movements AS (SELECT * FROM inventory_ledger_entries
+            WITH movements AS (SELECT * FROM inventory_history_rows
               WHERE tenant_id=? AND account_catalog_item_id=?
             """+filter+" ORDER BY occurred_at DESC,created_at DESC,id DESC LIMIT 100 OFFSET ?)"+"""
             SELECT ledger.id,item.id,ledger.occurred_at,coalesce(item.display_name,product.canonical_name),

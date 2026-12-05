@@ -16,13 +16,14 @@ public class OrderSummaryHourlyService {
  public record Result(UUID account,UUID store,String provider,String timezone,String comparisonKey,Instant asOf,Day today,Day comparison,String comparisonUnavailable){}
  private record Row(ShopifyOrderReadRepository.SummaryOrder order,boolean placed){}
  private final JdbcTemplate jdbc;private final ShopifyOrderReadRepository shopify;private final ProfitRepository amazonProfit;private final ShopifyOrderProfitRepository shopifyProfit;
+ @org.springframework.beans.factory.annotation.Autowired private OrderSummaryReadCache historyCache;
  public OrderSummaryHourlyService(JdbcTemplate j,ShopifyOrderReadRepository s,ProfitRepository a,ShopifyOrderProfitRepository p){jdbc=j;shopify=s;amazonProfit=a;shopifyProfit=p;}
  @Transactional(readOnly=true,timeout=60)
  public Result read(UUID tenant,UUID store,String provider,String timezone,String comparison){
   ZoneId zone=ZoneId.of(timezone);Instant now=Instant.now();LocalDate today=now.atZone(zone).toLocalDate(),other=null;String unavailable=null;
   switch(comparison){case "today"->{}case "yesterday"->other=today.minusDays(1);case "last-week"->other=today.minusDays(7);case "last-year"->{if(today.getMonthValue()==2&&today.getDayOfMonth()==29&&!java.time.Year.isLeap(today.getYear()-1))unavailable="No matching calendar date last year.";else other=today.minusYears(1);}default->throw new IllegalArgumentException("Choose a supported hourly comparison.");}
   jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenant.toString());
-  Day current=day(tenant,store,provider,zone,today,now);Day previous=null;if(other!=null)try{previous=day(tenant,store,provider,zone,other,now);}catch(IllegalArgumentException invalid){unavailable=invalid.getMessage();}
+  Day current=day(tenant,store,provider,zone,today,now);Day previous=null;if(other!=null)try{final LocalDate date=other;previous=historyCache.get(tenant,store,provider,timezone,date,"hourly-history",()->day(tenant,store,provider,zone,date,now));}catch(IllegalArgumentException invalid){unavailable=invalid.getMessage();}
   if(previous!=null&&previous.volume().orders()==0)unavailable="No recorded orders for "+previous.date().format(java.time.format.DateTimeFormatter.ofPattern("MM/dd/yy"))+".";
   else if(previous!=null&&previous.unplacedOrders()==previous.volume().orders())unavailable="Comparison purchase hours are unverified.";
   return new Result(tenant,store,provider,timezone,comparison,now,current,previous,unavailable);

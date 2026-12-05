@@ -406,21 +406,24 @@ public class InventoryController {
         model.addAttribute("receiptCount",summary.receipts());model.addAttribute("adjustmentCount",summary.adjustments());
         return "inventory-ledger";
     }
-    @GetMapping("/app/inventory/{itemId}/movements") @ResponseBody List<Map<String,Object>> movements(
+    @GetMapping("/app/inventory/{itemId}/movements") @ResponseBody ResponseEntity<List<Map<String,Object>>> movements(
             @PathVariable UUID itemId,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate expirationDate,
             @RequestParam(required=false) UUID locationId,
             @RequestParam(defaultValue="item") String scope,
             @RequestParam(defaultValue="0") int page,HttpSession session){
         if(!java.util.Set.of("item","batch","received").contains(scope))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,"Choose item, batch, or received history.");
-        return inventory.movements(tenant(session),itemId,expirationDate,locationId,!"batch".equals(scope),page,"received".equals(scope)).stream().map(row->{
+        var coverage=inventory.outOfStockCoverage(tenant(session),itemId);
+        var rows=inventory.movements(tenant(session),itemId,expirationDate,locationId,!"batch".equals(scope),page,"received".equals(scope)).stream().map(row->{
             Map<String,Object> view=new LinkedHashMap<>();
             view.put("occurredAt",row.occurredAt());view.put("quantity",row.quantity());view.put("wholeCases",row.wholeCases());
             view.put("currency",row.currency());view.put("unitCost",row.unitCost());
             view.put("sourceType",row.sourceType());view.put("sourceReference",row.sourceReference());
-            view.put("movementLabel",row.movementLabel());view.put("sourceLabel",row.sourceLabel());
+            view.put("informational",row.informational());view.put("movementLabel",row.movementLabel());view.put("sourceLabel",row.sourceLabel());
             view.put("description",row.description());view.put("expirationDate",row.expirationDate());return view;
         }).toList();
+        return ResponseEntity.ok().header("X-Inventory-Oos-Events",Long.toString(coverage.recordedEvents()))
+            .header("X-Inventory-Oos-Coverage",coverage.startedAt()==null?"":coverage.startedAt().toString()).body(rows);
     }
     @GetMapping("/app/inventory/{itemId}/reservations") @ResponseBody List<InventoryRepository.ReservationView> reservations(
             @PathVariable UUID itemId,
