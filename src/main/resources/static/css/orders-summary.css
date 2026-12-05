@@ -66,6 +66,7 @@ body:has(.order-line-point[data-tooltip-multiline][aria-describedby~="platform-t
 .order-summary-refund-row{display:flex;align-items:center;min-width:0;grid-column:2}
 .order-summary-plot{position:relative;min-width:0}
 .order-summary-result[aria-busy=true] [data-summary-value]{opacity:.35}
+.order-summary-result.order-summary-background-refresh[aria-busy=true] [data-summary-value]{opacity:1}
 @container order-summary (max-width:420px){.order-summary-result-data{grid-template-columns:minmax(0,1fr)}}
 .order-summary-period{container-type:inline-size;container-name:order-summary}
 

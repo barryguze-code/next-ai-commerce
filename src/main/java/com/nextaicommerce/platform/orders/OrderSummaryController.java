@@ -26,15 +26,19 @@ public class OrderSummaryController {
   }catch(IllegalArgumentException invalid){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,invalid.getMessage());}
  }
  @GetMapping("/app/orders/summary/chart")@ResponseBody
- ResponseEntity<?> chart(@RequestParam UUID expectedAccount,@RequestParam UUID expectedStore,@RequestParam(defaultValue="30d")String range,HttpSession session,Authentication auth){
+ ResponseEntity<?> chart(@RequestParam UUID expectedAccount,@RequestParam UUID expectedStore,@RequestParam(defaultValue="30d")String range,@RequestParam(required=false)UUID refreshAfter,HttpSession session,Authentication auth){
   if(auth==null||!auth.isAuthenticated())throw new ResponseStatusException(HttpStatus.FORBIDDEN);
   if(!expectedAccount.equals(session.getAttribute(AccountSelectionController.TENANT_ID))||!expectedStore.equals(session.getAttribute(AccountSelectionController.STORE_ID)))throw new ResponseStatusException(HttpStatus.CONFLICT,"Workspace changed. Open the summary again.");
   boolean admin=auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_PLATFORM_ADMIN"))&&access.isCurrentPlatformAdmin(auth.getName());
   if(access.listAccountOptions(auth.getName(),admin).stream().filter(a->a.id().equals(expectedAccount)).flatMap(a->a.stores().stream()).noneMatch(s->s.id().equals(expectedStore)))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
   var identity=access.findConnection(expectedAccount,expectedStore);if("SHOPIFY".equals(identity.channel())&&!shopifyEnabled)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-  try{String timezone=access.connectionTimezone(expectedAccount,expectedStore);var day=java.time.LocalDate.now(java.time.ZoneId.of(timezone));var result=chartCache.get(expectedAccount,expectedStore,identity.channel(),timezone,day,"period:"+range,()->charts.read(expectedAccount,expectedStore,identity.channel(),timezone,range));
+  try{String timezone=access.connectionTimezone(expectedAccount,expectedStore);var day=java.time.LocalDate.now(java.time.ZoneId.of(timezone));var result=chartCache.getPeriod(expectedAccount,expectedStore,identity.channel(),timezone,day,"period:"+range,refreshAfter,()->charts.read(expectedAccount,expectedStore,identity.channel(),timezone,range));
    if(!expectedAccount.equals(session.getAttribute(AccountSelectionController.TENANT_ID))||!expectedStore.equals(session.getAttribute(AccountSelectionController.STORE_ID)))throw new ResponseStatusException(HttpStatus.CONFLICT,"Workspace changed.");
-   return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+   return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+    .header("X-Order-Summary-Snapshot",result.token().toString())
+    .header("X-Order-Summary-Updated-At",result.completedAt().toString())
+    .header("X-Order-Summary-Stale",Boolean.toString(result.stale()))
+    .header("X-Order-Summary-Cache",result.state()).body(result.value());
   }catch(IllegalArgumentException invalid){return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,invalid.getMessage()));}
  }
  @GetMapping("/app/orders/summary/hourly")@ResponseBody
