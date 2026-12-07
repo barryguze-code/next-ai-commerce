@@ -1,6 +1,7 @@
 // Entry-point adapter only. Markup, movement loading and drawer styling are shared with Available Inventory.
 (() => {
- let request,positions=[],source,components=[],designPreview=false;
+ let request,positions=[],source,components=[],designPreview=false,returnFocus;
+ const ledgerUrl=link=>new URL(link.dataset.inventoryLedgerUrl||link.href,location.origin);
  const picker=document.getElementById('history-position-picker'),select=document.getElementById('history-position-select');
  const drawer=document.getElementById('inventory-history-dialog');
  if(!drawer)return;
@@ -62,7 +63,7 @@
   drawer.querySelectorAll('.history-error').forEach(message=>message.remove());
   const row=document.createElement('div');
   Object.assign(row.dataset,positions[index]);row.dataset.ledgerDesignPreview=String(designPreview);
-  const itemId=source?new URL(source.href).searchParams.get('itemId'):null;
+  const itemId=source?ledgerUrl(source).searchParams.get('itemId'):null;
   const parent=source?.closest('[data-replenishment-row]')||[...document.querySelectorAll('[data-replenishment-row]')].find(row=>row.dataset.item===itemId);
   const pictureForm=parent?.querySelector('.product-image-upload');
   if(pictureForm)row.append(pictureForm.cloneNode(true));
@@ -73,14 +74,14 @@
  window.refreshInventoryHistoryContext=async()=>{const id=document.getElementById('location-item').value;if(!id)throw Error('Inventory context unavailable');if(!source){source=document.createElement('a');source.href='/app/inventory/ledger?itemId='+encodeURIComponent(id);}request?.abort();const active=request=new AbortController();try{await loadItem(id,active);}catch(error){window.setManagedLocationLoadState?.('error',()=>window.refreshInventoryHistoryContext());throw error;}};
  async function openLedger(link,choose=false,origin=link,renderedItems){
   request?.abort();request=new AbortController();const active=request;
-  source=link;designPreview=true;link.setAttribute('aria-busy','true');
+  source=link;returnFocus=origin.closest('details.table-row-warning')?.querySelector('summary')||origin;designPreview=true;link.setAttribute('aria-busy','true');
   document.querySelector('[data-history-entry-error]')?.remove();
   try{
-   const url=new URL(link.href);let id=url.searchParams.get('itemId');components=[];
+   const url=ledgerUrl(link);let id=url.searchParams.get('itemId');components=[];
    if(choose&&renderedItems?.length){components=renderedItems;id=components.length===1?components[0].itemId:await chooseItem(components,origin.textContent.trim(),active,origin);if(active.signal.aborted||!id)return;}
    else if(!id){const response=await fetch('/app/marketplace-skus/mappings/components?sku='+encodeURIComponent(url.searchParams.get('sku')||''),{signal:active.signal,headers:{Accept:'application/json'}});if(!response.ok)throw new Error();components=await response.json();if(active.signal.aborted)return;const code=choose?null:url.searchParams.get('code');const matches=code?components.filter(item=>item.vendorItemCode===code||item.accountSku===code):[];id=matches.length===1?matches[0].itemId:components.length===1?components[0].itemId:null;if(!id&&components.length>1)id=await chooseItem(components,url.searchParams.get('sku'),active,origin);if(active.signal.aborted||!id)return;}
    itemSelect.replaceChildren();components.forEach(item=>itemSelect.add(new Option((item.vendorItemCode||item.accountSku||'Item')+' · '+(item.productName||'Inventory item'),item.itemId)));itemSelect.value=id;
-   await loadItem(id,active);
+   await loadItem(id,active);if(!active.signal.aborted){const menu=origin.closest('details.table-row-warning');if(menu)menu.open=false;}
   }catch(error){
    if(error.name==='AbortError')return;
    window.setManagedLocationLoadState?.('error',()=>openLedger(link,choose,origin,renderedItems));
@@ -90,10 +91,11 @@
  }
  window.openMappedInventoryLedger=openLedger;
  document.addEventListener('click',event=>{
-  const link=event.target.closest('a[href*="/app/inventory/ledger?itemId="],a[href*="/app/marketplace-skus/mappings/ledger?"]');
-  if(!link||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||new URL(link.href).origin!==location.origin)return;
+  const adjust=event.target.closest('button[data-purchasing-adjust]');if(adjust){event.preventDefault();const menu=adjust.closest('details.table-row-warning'),opener=menu?.querySelector('summary')||adjust;document.getElementById('stock-editor')?.addEventListener('close',()=>{if(opener.isConnected)opener.focus({preventScroll:true});},{once:true});if(menu)menu.open=false;window.openSharedInventoryAdjustment({dataset:{item:adjust.dataset.purchasingAdjust}});return;}
+  const link=event.target.closest('button[data-inventory-ledger-url],a[href*="/app/inventory/ledger?itemId="],a[href*="/app/marketplace-skus/mappings/ledger?"]');
+  if(!link||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||ledgerUrl(link).origin!==location.origin)return;
   event.preventDefault();openLedger(link);
- });
+ },true);
  drawer.addEventListener('click',event=>{if(event.target===drawer)drawer.close();});
- drawer.addEventListener('close',()=>request?.abort());
+ drawer.addEventListener('close',()=>{request?.abort();if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});});
 })();

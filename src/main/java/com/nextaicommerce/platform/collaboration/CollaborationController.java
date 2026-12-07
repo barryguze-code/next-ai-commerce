@@ -65,7 +65,7 @@ public class CollaborationController {
         model.addAttribute("currentReturnTo",returnTo.build().encode().toUriString());return "collaboration";
     }
 
-    @PostMapping("/app/collaboration/reviews")
+    @PostMapping(value="/app/collaboration/reviews",produces="text/html")
     String create(@RequestParam String subjectType,@RequestParam String subjectKey,@RequestParam String subjectLabel,
             @RequestParam(required=false) String marketplace,@RequestParam(defaultValue="CONVERSATION") String actionKind,
             @RequestParam(required=false) String title,@RequestParam(required=false) String message,
@@ -76,6 +76,34 @@ public class CollaborationController {
             HttpSession session,Authentication authentication,RedirectAttributes redirect){
         UUID tenantId=tenant(session);
         try{
+            createConversation(subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,message,messageType,contextSnapshot,parentUrl,assignedTo,people,dueDate,timeZone,attachments,tenantId,authentication.getName());
+            redirect.addFlashAttribute("collaborationSuccess","PRIVATE_NOTE".equals(normalizeMessageType(messageType))?"Private note saved.":"Conversation started.");
+        }catch(IllegalArgumentException ex){redirect.addFlashAttribute("collaborationError",ex.getMessage());}
+        catch(Exception ex){redirect.addFlashAttribute("collaborationError","The message could not be saved. Nothing was lost; please try again.");}
+        return "redirect:"+safeReturn(returnTo);
+    }
+
+    @PostMapping(value="/app/collaboration/reviews",produces="application/json") @ResponseBody
+    ResponseEntity<?> createJson(@RequestParam String subjectType,@RequestParam String subjectKey,@RequestParam String subjectLabel,
+            @RequestParam(required=false) String marketplace,@RequestParam(defaultValue="CONVERSATION") String actionKind,
+            @RequestParam(required=false) String title,@RequestParam(required=false) String message,
+            @RequestParam(defaultValue="TEAM_CHAT") String messageType,@RequestParam(required=false) String contextSnapshot,
+            @RequestParam(required=false) String parentUrl,@RequestParam(required=false) UUID assignedTo,@RequestParam(required=false) Set<UUID> people,
+            @RequestParam(required=false) String dueDate,@RequestParam(defaultValue="America/Los_Angeles") String timeZone,@RequestParam(defaultValue="/app/collaboration") String returnTo,
+            @RequestParam(name="attachments",required=false) List<MultipartFile> attachments,
+            HttpSession session,Authentication authentication){
+        UUID tenantId=tenant(session);
+        try{
+            var posted=createConversation(subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,message,messageType,contextSnapshot,parentUrl,assignedTo,people,dueDate,timeZone,attachments,tenantId,authentication.getName());
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("reviewId",posted.reviewId()));
+        }catch(IllegalArgumentException ex){return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(Map.of("error",ex.getMessage()));}
+        catch(org.springframework.web.server.ResponseStatusException|org.springframework.security.access.AccessDeniedException ex){throw ex;}
+        catch(Exception ex){return ResponseEntity.internalServerError().cacheControl(CacheControl.noStore()).body(Map.of("error","The message could not be saved. Nothing was lost; please try again."));}
+    }
+
+    private CollaborationRepository.PostedMessage createConversation(String subjectType,String subjectKey,String subjectLabel,
+            String marketplace,String actionKind,String title,String message,String messageType,String contextSnapshot,String parentUrl,
+            UUID assignedTo,Set<UUID> people,String dueDate,String timeZone,List<MultipartFile> attachments,UUID tenantId,String actor){
             if(subjectType.isBlank()||subjectKey.isBlank()||subjectLabel.isBlank())throw new IllegalArgumentException("Choose the record for this conversation.");
             var files=attachments(attachments);if((message==null||message.isBlank())&&files.isEmpty())throw new IllegalArgumentException("Write a message or attach a file.");
             String type=normalizeMessageType(messageType),safeTitle=title==null||title.isBlank()?"Conversation about "+subjectLabel:title;
@@ -83,12 +111,9 @@ public class CollaborationController {
             LocalDate date=parseDate(dueDate,timeZone);
             var posted=repository.createInitialConversation(tenantId,clean(subjectType,40),clean(subjectKey,240),clean(subjectLabel,300),blankToNull(marketplace),
                 clean(actionKind,50),clean(safeTitle,240),safeMessage,type,snapshot(contextSnapshot),safeParentUrl(parentUrl),
-                authentication.getName(),people!=null?people:assignedTo==null?Set.of():Set.of(assignedTo),date,timeZone,files);
-            if("TEAM_CHAT".equals(type))mentions.queue(tenantId,posted,safeMessage,authentication.getName());
-            redirect.addFlashAttribute("collaborationSuccess","PRIVATE_NOTE".equals(type)?"Private note saved.":"Conversation started.");
-        }catch(IllegalArgumentException ex){redirect.addFlashAttribute("collaborationError",ex.getMessage());}
-        catch(Exception ex){redirect.addFlashAttribute("collaborationError","The message could not be saved. Nothing was lost; please try again.");}
-        return "redirect:"+safeReturn(returnTo);
+                actor,people!=null?people:assignedTo==null?Set.of():Set.of(assignedTo),date,timeZone,files);
+            if("TEAM_CHAT".equals(type))mentions.queue(tenantId,posted,safeMessage,actor);
+            return posted;
     }
 
     @PostMapping("/app/collaboration/general-tasks") @ResponseBody

@@ -49,3 +49,8 @@
 [data-hunter-upload] label,[data-hunter-upload] .form-pair{min-width:0;max-width:100%}
 [data-hunter-upload] input,[data-hunter-upload] select,[data-hunter-upload] textarea{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
 [data-hunter-upload] legend,[data-hunter-upload] h5,[data-hunter-upload] p,[data-hunter-upload] summary,[data-hunter-file-host]:has([data-hunter-upload])>section>h3{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+
+.sku-hunter-workspace .rp-sku-table{min-width:865px}
+
+.sku-hunter-workspace .rp-detail-row>td{padding:6px 20px 10px 44px;background:var(--panel,#f7f9fc)}
+html[data-theme=dark] .sku-hunter-workspace .rp-detail-row>td{background:var(--bg)}

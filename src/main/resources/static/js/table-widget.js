@@ -244,7 +244,7 @@ function prepareSalesBars(root){
       const end=new Date(anchor.getTime()-(3-index)*7*86400000),start=new Date(end.getTime()-7*86400000);
       const date=d=>d.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'});bar.dataset.tooltipMultiline='true';bar.title=date(start)+' - '+date(end)+'\n'+value+' unit';
       const product=el.closest('[data-replenishment-row]'),pack=Number(product?.dataset.pack);
-      if(product&&el.closest('.item-weekly-sales')&&Number.isFinite(pack)&&pack>0){const quantity=value/pack>0&&value/pack<0.01?'<0.01':(Math.abs(value/pack*100-Math.round(value/pack*100))>0.000001?'≈ ':'')+new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(value/pack),date=d=>d.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'});bar.dataset.tooltipMultiline='true';bar.title='Rolling 7 days\n'+date(start)+' - '+date(end)+'\n'+quantity+' case ('+value+' units)';}
+      if(product&&el.closest('.item-weekly-sales')&&Number.isFinite(pack)&&pack>0){const quantity=value/pack>0&&value/pack<0.01?'<0.01':(Math.abs(value/pack*100-Math.round(value/pack*100))>0.000001?'≈ ':'')+new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(value/pack),date=d=>d.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'});bar.dataset.tooltipMultiline='true';bar.title=quantity+' case ('+value+' unit)\n'+date(start)+' - '+date(end)+'\nRolling 7 days';}
       bar.setAttribute('aria-label',bar.title+(product&&el.closest('.item-weekly-sales')&&Number.isFinite(pack)&&pack>0?' · '+value+' units / '+pack+' units per case = '+(value/pack)+' cases':'')+' · '+start.getFullYear()+'–'+end.getFullYear());bar.tabIndex=0;el.append(bar);
     });
     el.removeAttribute('title');weeklyScale(el);

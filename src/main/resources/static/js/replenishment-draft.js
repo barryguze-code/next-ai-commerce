@@ -24,6 +24,27 @@
   for(const parent of rows){const button=parent.querySelector('[data-sku-details-url]');if(!button||collapsedControls.has(parent.dataset.item))continue;const control=document.createElement('tr'),cell=document.createElement('td');control.className='rp-toggle-row';cell.colSpan=parent.cells.length;control.append(cell);cell.append(button);button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','rp-skus-'+parent.dataset.item);button.setAttribute('aria-label','Expand SKU rows');button.title='Expand SKU rows';collapsedControls.set(parent.dataset.item,{parent,control});parent.after(control);}
   syncDetails();
  }
+ let skuLayoutFrame=0;
+ const observedSkuHeaders=new WeakSet(),skuLayoutObserver=typeof ResizeObserver==='undefined'?null:new ResizeObserver(queueSkuLayout);
+ function queueSkuLayout(){if(skuLayoutFrame)return;skuLayoutFrame=requestAnimationFrame(()=>{skuLayoutFrame=0;expanded.forEach(({parent,section,child})=>{if(parent.isConnected&&!child.hidden&&!section.hidden)syncSkuColumns(parent,section);});});}
+ function syncSkuColumns(parent,section){
+  const table=parent.closest('table'),grid=section.querySelector('[data-purchasing-sku-layout]');if(!table?.tHead||!grid)return;
+  const bounds=grid.getBoundingClientRect();if(bounds.width<=0)return;
+  const headers=[...table.tHead.rows[0].cells].filter(cell=>!cell.hidden&&cell.getBoundingClientRect().width>0);
+  for(const header of headers){if(skuLayoutObserver&&!observedSkuHeaders.has(header)){observedSkuHeaders.add(header);skuLayoutObserver.observe(header);}}
+  const tracks=headers.map(cell=>{const box=cell.getBoundingClientRect();return Math.max(0,Math.min(bounds.right,box.right)-Math.max(bounds.left,box.left));});
+  const widths=tracks.map(width=>width.toFixed(3)+'px').join(' ');if(grid.style.getPropertyValue('--rp-sku-tracks')!==widths)grid.style.setProperty('--rp-sku-tracks',widths);
+  let identityEnd=0;while(identityEnd<headers.length&&['record-context','product','vendor'].includes(headers[identityEnd].dataset.column))identityEnd++;
+  const product=headers.findIndex((cell,index)=>cell.dataset.column==='product'&&tracks[index]>0),fallback=headers.reduce((best,cell,index)=>['record-context','vendor'].includes(cell.dataset.column)&&tracks[index]>(tracks[best]||0)?index:best,-1);let identityStart=0;if(product<0||product>=identityEnd||!tracks.slice(0,identityEnd).some(width=>width>0)){identityStart=product>=0?product:Math.max(0,fallback);identityEnd=identityStart+1;}
+  const mapping={available:'level',stock:'availability',demand:'demand',profit:'suggested',price:'recommendation'};
+  for(const row of grid.querySelectorAll('.rp-sku-line')){
+   const cells=[...row.children].filter(cell=>cell.hasAttribute('data-sku-column'));
+   for(const cell of cells){const key=cell.dataset.skuColumn,index=key==='identity'?identityStart:headers.findIndex(header=>header.dataset.column===mapping[key]),hidden=index<0||key!=='identity'&&tracks[index]<=0;if(cell.hidden!==hidden)cell.hidden=hidden;const column=key==='identity'?(identityStart+1)+' / '+(identityEnd+1):String(index+1);if(!hidden&&cell.style.gridColumn!==column)cell.style.gridColumn=column;}
+   const order=cell=>cell.dataset.skuColumn==='identity'?identityStart:headers.findIndex(header=>header.dataset.column===mapping[cell.dataset.skuColumn]);
+   const sorted=[...cells].sort((a,b)=>order(a)-order(b));if(sorted.some((cell,index)=>cell!==cells[index]))row.append(...sorted);
+  }
+ }
+ window.addEventListener('resize',queueSkuLayout,{passive:true});
  function syncDetails(){collapsedControls.forEach(({parent,control},id)=>{if(expanded.has(id))return;const hidden=parent.hidden||parent.classList.contains('table-data-hidden')||parent.style.display==='none';if(control.hidden!==hidden)control.hidden=hidden;if(parent.nextElementSibling!==control)parent.after(control);const span=parent.closest('table').tHead.rows[0].cells.length;if(control.cells[0].colSpan!==span)control.cells[0].colSpan=span;const stripe=parent.dataset.tableStripe==='even'?'var(--table-stripe-even)':'var(--table-stripe-odd)';if(control.style.getPropertyValue('--table-row-surface')!==stripe)control.style.setProperty('--table-row-surface',stripe);});expanded.forEach(({parent,control,child,section})=>{
   const stripe=parent.dataset.tableStripe==='even'?'var(--table-stripe-even)':'var(--table-stripe-odd)';
   if(control.style.getPropertyValue('--table-row-surface')!==stripe)control.style.setProperty('--table-row-surface',stripe);
@@ -36,7 +57,7 @@
   const span=parent.closest('table').tHead.rows[0].cells.length;
   if(child.cells[0].colSpan!==span)child.cells[0].colSpan=span;
   if(control.cells[0].colSpan!==span)control.cells[0].colSpan=span;
- });}
+ });queueSkuLayout();}
  const body=document.querySelector('[data-table-widget="replenishment-draft"] tbody')||rows[0]?.parentElement;
  if(body)new MutationObserver(syncDetails).observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','style','data-table-stripe']});
  function toggleSkus(id){
@@ -296,7 +317,7 @@
     row.dataset.cases=String(result.cases);const suggestion=row.querySelector('[data-suggested-cases]');if(suggestion)suggestion.textContent=formatCases(result.cases);const eachNote=row.querySelector('[data-suggested-each]');if(eachNote)eachNote.textContent=result.each+' each';
     syncPoRows();
    }
-   updateDemand(row);window.NextAiTableWidget?.updateWeeklyScale?.(row);row.querySelectorAll('.item-weekly-sales .weekly-sales span[data-value]').forEach(bar=>{const lines=(bar.dataset.tooltip||bar.title).split('\n');if(lines.length===3){lines[2]=displayCases(Number(bar.dataset.value)/pack)+' case ('+bar.dataset.value+' units)';const years=bar.getAttribute('aria-label')?.match(/ · \d{4}–\d{4}$/)?.[0]||'';bar.title=lines.join('\n');bar.setAttribute('aria-label',bar.title+' · '+Number(bar.dataset.value)+' units / '+pack+' units per case = '+(Number(bar.dataset.value)/pack)+' cases'+years);}});message.textContent='Case size saved. Basket quantities are unchanged.';form.closest('details').open=false;form.closest('details').querySelector('summary').focus();
+   updateDemand(row);window.NextAiTableWidget?.updateWeeklyScale?.(row);row.querySelectorAll('.item-weekly-sales .weekly-sales span[data-value]').forEach(bar=>{const lines=(bar.dataset.tooltip||bar.title).split('\n');if(lines.length===3){lines[0]=displayCases(Number(bar.dataset.value)/pack)+' case ('+bar.dataset.value+' unit)';const years=bar.getAttribute('aria-label')?.match(/ · \d{4}–\d{4}$/)?.[0]||'';bar.title=lines.join('\n');bar.setAttribute('aria-label',bar.title+' · '+Number(bar.dataset.value)+' units / '+pack+' units per case = '+(Number(bar.dataset.value)/pack)+' cases'+years);}});message.textContent='Case size saved. Basket quantities are unchanged.';form.closest('details').open=false;form.closest('details').querySelector('summary').focus();
   }catch{message.textContent='Could not save case size. Your basket and table position are unchanged. Please retry.';}
   finally{button.disabled=false;delete form.dataset.saving;}
  });

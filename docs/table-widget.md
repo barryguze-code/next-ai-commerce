@@ -228,6 +228,6 @@ existing 32px plot/44px component, responsive width and refund overlay aligned o
 to that plot. Preserve current column sizing and all business quantities.
 
 SKU bar tooltips use two lines: `MM/DD - MM/DD` and `[N] unit`; full years remain
-accessible. Product demand tooltips retain their three-line rolling-period/cases-and-
-units contract. Existing source reporting dates and permissions remain authoritative.
+accessible. Product demand tooltips use three lines: `[quantity] case ([quantity] unit)`,
+`MM/DD - MM/DD`, then `Rolling 7 days`. Existing source reporting dates and permissions remain authoritative.
 
