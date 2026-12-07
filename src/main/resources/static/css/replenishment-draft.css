@@ -217,3 +217,13 @@ html[data-theme=dark] .app-page .rp-sku-table .rp-sku-price+.cell-note{color:var
 
 /* Existing dark action surface, never the pale light-theme fallback. */
 html[data-theme=dark] body.app-page .rp-po-action:hover:not(:disabled){background:var(--ui-action-soft)}
+
+/* Purchasing uses the Orders tick typography with a separate numeric gutter. */
+.app-page main[data-purchasing-status] .rp-weekly-chart{--rp-axis-gutter:4em;position:relative;display:flex;align-items:flex-end;gap:4px;width:100%!important;min-width:0!important;max-width:100%!important;height:44px;min-height:44px;padding:12px 0 0 var(--rp-axis-gutter);box-sizing:border-box;font-size:10px;line-height:1;border:0;background:repeating-linear-gradient(to top,transparent 0,transparent 15px,#879ab71c 15px,#879ab71c 16px);background-position:right bottom;background-size:calc(100% - var(--rp-axis-gutter)) 32px;background-repeat:no-repeat}
+.app-page main[data-purchasing-status] .rp-weekly-chart>span[data-week]{min-width:0;max-height:none}
+.app-page main[data-purchasing-status] .rp-weekly-chart::after{content:"";position:absolute;left:var(--rp-axis-gutter);right:0;bottom:0;border-top:1px solid #879ab744;pointer-events:none}
+.app-page main[data-purchasing-status] .rp-weekly-axis{position:absolute;left:0;top:12px;bottom:0;width:calc(var(--rp-axis-gutter) - 5px);pointer-events:none;color:var(--muted);font-size:10px;font-weight:400;line-height:1;text-align:right}
+.app-page main[data-purchasing-status] .rp-weekly-axis i{position:absolute;right:0;bottom:auto;font:inherit;font-style:normal;white-space:nowrap;transform:translateY(-50%)}
+.app-page main[data-purchasing-status] .has-sku-refunds{display:flex;flex-direction:column;align-items:center}
+.app-page main[data-purchasing-status] .has-sku-refunds .sku-refund-bars{width:calc(100% - 40px);min-width:0;max-width:calc(100% - 40px);margin-left:40px}
+.app-page .rp-plan-identity [data-po-title-save]:disabled{opacity:.45;cursor:default}

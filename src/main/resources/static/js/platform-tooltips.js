@@ -24,7 +24,7 @@
   if(!target||target.closest('[data-profit-key]')?.querySelector('.profit-calculator-art')){hide();return;}
   if(target===anchor)return;hide();
   const text=target.dataset.copySku||target.dataset.orderCopy||target.dataset.tooltip||target.dataset.referenceTip;if(!text)return;
-  document.dispatchEvent(new Event('platform-text-tooltip'));anchor=target;(target.closest('dialog[open]')||document.body).append(tip);tip.textContent=text;tip.hidden=false;
+  document.dispatchEvent(new Event('platform-text-tooltip'));anchor=target;(target.closest('dialog[open]')||document.body).append(tip);tip.textContent=text;tip.style.whiteSpace=target.dataset.tooltipMultiline==='true'?'pre-line':'';tip.hidden=false;
   target.setAttribute('aria-describedby',((target.getAttribute('aria-describedby')||'')+' '+tip.id).trim());
   // Measure independently of the previous anchor/viewport's fixed position.
   tip.style.left='8px';tip.style.top='8px';tip.style.width='max-content';
@@ -33,7 +33,7 @@
  function notify(target,text){
   if(!target?.isConnected||!text)return;hide();
   document.dispatchEvent(new Event('platform-text-tooltip'));anchor=target;
-  (target.closest('dialog[open]')||document.body).append(tip);tip.textContent=text;tip.hidden=false;tip.setAttribute('aria-hidden','true');tip.classList.add('platform-tooltip-notice');
+  (target.closest('dialog[open]')||document.body).append(tip);tip.textContent=text;tip.style.whiteSpace='';tip.hidden=false;tip.setAttribute('aria-hidden','true');tip.classList.add('platform-tooltip-notice');
   tip.style.left='8px';tip.style.top='8px';tip.style.width='max-content';
   const r=target.getBoundingClientRect(),t=tip.getBoundingClientRect();tip.style.left=Math.max(8,Math.min(r.left,innerWidth-t.width-8))+'px';tip.style.top=Math.max(8,Math.min(r.top-t.height-7,innerHeight-t.height-8))+'px';
   noticeFadeTimer=setTimeout(()=>tip.classList.add('platform-tooltip-fading'),750);noticeTimer=setTimeout(hide,1000);

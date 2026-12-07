@@ -35,6 +35,9 @@ public class CatalogImageSyncController {
         Object selected=session.getAttribute("selectedTenantId");
         UUID tenantId=selected instanceof UUID id?id:selected instanceof String value?UUID.fromString(value):null;
         if(tenantId==null)return ResponseEntity.badRequest().body(Map.of("error","Choose an account first."));
+        Object selectedStore=session.getAttribute("selectedStoreId");
+        if(selectedStore!=null&&!(selectedStore instanceof UUID))return ResponseEntity.badRequest().body(Map.of("error","Choose a valid marketplace first."));
+        UUID storeId=(UUID)selectedStore;
         if(auth==null||!access.canOperateAccount(tenantId,auth.getName()))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
         try{
             Source source=tx.execute(s->{tenant(tenantId);return jdbc.query("""
@@ -46,10 +49,11 @@ public class CatalogImageSyncController {
                 JOIN marketplace_connections connection ON connection.tenant_id=listing.tenant_id AND connection.id=listing.marketplace_connection_id
                 WHERE item.tenant_id=? AND item.id=? AND mapping.status='ACTIVE' AND connection.channel='AMAZON' AND connection.status='ACTIVE'
                   AND listing.asin IS NOT NULL AND listing.asin<>'' AND listing.platform_status='VISIBLE'
+                  AND (?::uuid IS NULL OR connection.id=?::uuid)
                   AND NOT EXISTS(SELECT 1 FROM marketplace_sku_mapping_components other WHERE other.tenant_id=mapping.tenant_id AND other.marketplace_sku_mapping_id=mapping.id AND other.account_catalog_item_id<>item.id)
                 ORDER BY listing.updated_at DESC,listing.asin LIMIT 1
-                """,rs->rs.next()?new Source(rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getString(3),rs.getString(4)):null,tenantId,itemId);});
-            if(source==null)throw new IllegalArgumentException("No active Amazon SKU mapped only to this item was found. Check SKU mapping first; mixed-product bundles are not used for product pictures.");
+                """,rs->rs.next()?new Source(rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getString(3),rs.getString(4)):null,tenantId,itemId,storeId,storeId);});
+            if(source==null)throw new IllegalArgumentException("No active Amazon SKU in the selected marketplace mapped only to this item was found. Check SKU mapping first; mixed-product bundles are not used for product pictures.");
             var response=amazon.get(tenantId,source.connection(),"/catalog/2022-04-01/items/"+encode(source.asin())+"?marketplaceIds="+encode(source.marketplace())+"&includedData=images").json();
             String url=null;
             for(var group:response.path("images"))if(source.marketplace().equals(group.path("marketplaceId").asText()))
@@ -67,13 +71,15 @@ public class CatalogImageSyncController {
             }
             final String imageType=type;
             tx.executeWithoutResult(s->{tenant(tenantId);
+                if(!Objects.equals(selected,session.getAttribute("selectedTenantId"))||!Objects.equals(selectedStore,session.getAttribute("selectedStoreId")))throw new IllegalArgumentException("The selected account or marketplace changed. No picture was changed.");
+                if(!access.canOperateAccount(tenantId,auth.getName()))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
                 UUID current=jdbc.queryForObject("SELECT global_product_id FROM account_catalog_items WHERE tenant_id=? AND id=? FOR UPDATE",UUID.class,tenantId,itemId);
                 if(!source.globalId().equals(current))throw new IllegalArgumentException("The item changed during sync. Please try again.");
                 catalog.saveProductImage(tenantId,auth.getName(),itemId,imageType,"amazon-"+source.asin(),bytes);
 
             });
             return ResponseEntity.ok(Map.of("message","Account picture updated from Amazon ("+source.asin()+").","imageUrl","/app/catalog/products/"+itemId+"/image"));
-        }catch(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("error",e.getMessage()));}
+        }catch(org.springframework.web.server.ResponseStatusException e){throw e;}catch(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("error",e.getMessage()));}
         catch(Exception e){if(e instanceof InterruptedException)Thread.currentThread().interrupt();return ResponseEntity.status(502).body(Map.of("error","Amazon image sync is temporarily unavailable. No picture was changed. Please try again later."));}
     }
     static boolean safeImageUri(URI uri){

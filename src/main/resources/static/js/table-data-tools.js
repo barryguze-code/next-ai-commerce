@@ -23,7 +23,7 @@ function bindServerSearch(input){
   if(next.href===navigating)return;navigating=next.href;
   try{sessionStorage.setItem(key,JSON.stringify({q:value,start:input.selectionStart,end:input.selectionEnd,y:window.scrollY}));}catch{}
   const toolbar=input.closest('.table-standard-toolbar');if(!(window.NextAiTableNavigationLoading&&location.pathname==='/app/marketplace-skus')){toolbar?.setAttribute('aria-busy','true');input.setAttribute('aria-busy','true');}
-  document.dispatchEvent(new CustomEvent('table:search-navigation',{detail:{url:next.pathname+next.search}}));location.assign(next.href);
+  if(!document.dispatchEvent(new CustomEvent('table:search-navigation',{cancelable:true,detail:{url:next.pathname+next.search}}))){navigating='';input.removeAttribute('aria-busy');toolbar?.removeAttribute('aria-busy');return;}location.assign(next.href);
  };
  document.addEventListener('table:read-navigation-cancelled',event=>{if(event.detail?.path!==location.pathname||event.detail.input&&event.detail.input!==input)return;clearTimeout(timer);navigating='';input.removeAttribute('aria-busy');input.closest('.table-standard-toolbar')?.removeAttribute('aria-busy');});
  window.addEventListener('pagehide',()=>clearTimeout(timer));
@@ -395,20 +395,21 @@ const filterControl=document.createElement('div');filterControl.className='table
   if(isServer){
     serverPager.classList.add('table-footer','table-standard-pagination');
     const oldJump=serverPager.querySelector('[name=goToPage]');
-    const page=serverPager.dataset.page!==undefined?Number(serverPager.dataset.page)+1:Number(oldJump?.value)||1;
-    const pages=Number(serverPager.dataset.pageMax)||Number(oldJump?.dataset.pageMax)||1;
-    const size=Number(serverPager.dataset.pageSize)||Number(new URL(location.href).searchParams.get('size'))||25;
-    if(hasPreference&&size!==preferredSize&&!['marketplace-skus','shopify-marketplace-skus','orders'].includes(root.dataset.tableWidget)){const url=new URL(location.href);url.searchParams.set('size',String(preferredSize));url.searchParams.set('page','0');url.searchParams.delete('goToPage');location.replace(url);return;}
+    let page=serverPager.dataset.page!==undefined?Number(serverPager.dataset.page)+1:Number(oldJump?.value)||1;
+    let pages=Number(serverPager.dataset.pageMax)||Number(oldJump?.dataset.pageMax)||1;
+    let size=Number(serverPager.dataset.pageSize)||Number(new URL(location.href).searchParams.get('size'))||25;
+    if(hasPreference&&size!==preferredSize&&!['marketplace-skus','shopify-marketplace-skus','orders','replenishment-draft'].includes(root.dataset.tableWidget)){const url=new URL(location.href);url.searchParams.set('size',String(preferredSize));url.searchParams.set('page','0');url.searchParams.delete('goToPage');location.replace(url);return;}
     const summary=serverPager.firstElementChild,nav=document.createElement('nav');
     if(summary){const label=summary.querySelector('span')||summary;label.textContent=paginationTotal(label.textContent,root.dataset.tableWidget);}
     serverPager.replaceChildren(...(summary?[summary]:[]),nav);
-    const navigate=(page,size)=>{if(location.pathname==='/app/marketplace-skus')window.NextAiTableNavigationLoading?.begin(serverPager);const url=new URL(location.href);url.searchParams.set('size',String(size));url.searchParams.set('page',String(page-1));url.searchParams.delete('goToPage');location.assign(url)};
-    paginationControls(nav,value=>{
+    const navigate=(page,size)=>{if(location.pathname==='/app/marketplace-skus')window.NextAiTableNavigationLoading?.begin(serverPager);const url=new URL(location.href);url.searchParams.set('size',String(size));url.searchParams.set('page',String(page-1));url.searchParams.delete('goToPage');if(root.dispatchEvent(new CustomEvent('table:page-navigation',{cancelable:true,bubbles:true,detail:{url:url.href}})))location.assign(url)};
+    const updateServerPager=paginationControls(nav,value=>{
       const anchor=pageSizeAnchor(serverRows()),absolute=(page-1)*size+anchor.index,nextPage=Math.floor(absolute/value)+1;
       const next=new URL(location.href);next.searchParams.set('size',String(value));next.searchParams.set('page',String(nextPage-1));next.searchParams.delete('goToPage');
       try{sessionStorage.setItem(positionKey,JSON.stringify({url:next.href,index:absolute%value,top:anchor.top,at:Date.now()}));}catch{}
       rememberSize(value);navigate(nextPage,value);
-    },value=>navigate(value,size))(page,pages,size);
+    },value=>navigate(value,size));updateServerPager(page,pages,size);
+    root.addEventListener('table:page-loaded',()=>{page=Number(serverPager.dataset.page)+1;pages=Number(serverPager.dataset.pageMax);size=Number(serverPager.dataset.pageSize);saved.page=page;saved.size=size;updateServerPager(page,pages,size);});
     try{
       const position=JSON.parse(sessionStorage.getItem(positionKey)||'null');
       if(position){sessionStorage.removeItem(positionKey);if(position.url===location.href&&Date.now()-position.at<30000){

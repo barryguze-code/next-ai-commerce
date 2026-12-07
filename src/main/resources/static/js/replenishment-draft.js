@@ -9,14 +9,22 @@
  const formatCases=value=>Number.isInteger(value)?String(value):value>0&&value<0.005?value.toFixed(8).replace(/0+$/,''):value.toFixed(2);
  const money=(value,currency='USD')=>new Intl.NumberFormat('en-US',{style:'currency',currency}).format(value);
  const scope=$('[data-basket-scope]')?.dataset.basketScope;
+ const displayCases=value=>value>0&&value<0.01?'<0.01':(Math.abs(value*100-Math.round(value*100))>0.000001?'≈ ':'')+new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(value);
+ function updateDemand(row){const total=row.querySelector('[data-demand-total]'),pack=Number(row.dataset.pack),units=Number(total?.dataset.demandUnits);if(total&&Number.isFinite(units)&&Number.isFinite(pack)&&pack>0){total.textContent=displayCases(units/pack)+' '+(units/pack===1?'case':'cases');total.setAttribute('aria-label',units+' units / '+pack+' units per case = '+(units/pack)+' cases');}}
+ rows.forEach(updateDemand);
  const storageKey=scope?'replenishment-basket:v1:'+scope:null;
  let noticeTimer;function showNotice(message,transient=false){clearTimeout(noticeTimer);const notice=$('.rp-notice');if(!notice)return;notice.textContent=message;notice.hidden=!message;if(message&&transient)noticeTimer=setTimeout(()=>{notice.hidden=true;notice.textContent='';},5000);}
  function persistBasket(){try{if(storageKey)sessionStorage.setItem(storageKey,JSON.stringify([...basket.values()]));}catch{showNotice('Browser storage is unavailable. Keep this page open to retain your basket.');}}
  try{const saved=storageKey?JSON.parse(sessionStorage.getItem(storageKey)||'[]'):[];
   if(Array.isArray(saved))saved.forEach(item=>{if(item&&typeof item.id==='string'&&Number.isFinite(item.pack)&&item.pack>0&&Number.isSafeInteger(item.each)&&item.each>=0){if(item.each===0)legacyZeroRows=true;else basket.set(item.id,item);}});
  }catch{/* A damaged or unavailable browser cache must not prevent planning. */}
- const expanded=new Map();
- function syncDetails(){expanded.forEach(({parent,control,child,section})=>{
+ const expanded=new Map(),collapsedControls=new Map(),detailRequests=new Map();let pageGeneration=0,pageRequest=null,pageSequence=0,committedUrl=typeof location==='undefined'?'':location.href;
+ function initializeSkuControls(){
+  if(!document.querySelector('main[data-purchasing-status="other"]'))return;
+  for(const parent of rows){const button=parent.querySelector('[data-sku-details-url]');if(!button||collapsedControls.has(parent.dataset.item))continue;const control=document.createElement('tr'),cell=document.createElement('td');control.className='rp-toggle-row';cell.colSpan=parent.cells.length;control.append(cell);cell.append(button);button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','rp-skus-'+parent.dataset.item);button.setAttribute('aria-label','Expand SKU rows');button.title='Expand SKU rows';collapsedControls.set(parent.dataset.item,{parent,control});parent.after(control);}
+  syncDetails();
+ }
+ function syncDetails(){collapsedControls.forEach(({parent,control},id)=>{if(expanded.has(id))return;const hidden=parent.hidden||parent.classList.contains('table-data-hidden')||parent.style.display==='none';if(control.hidden!==hidden)control.hidden=hidden;if(parent.nextElementSibling!==control)parent.after(control);const span=parent.closest('table').tHead.rows[0].cells.length;if(control.cells[0].colSpan!==span)control.cells[0].colSpan=span;const stripe=parent.dataset.tableStripe==='even'?'var(--table-stripe-even)':'var(--table-stripe-odd)';if(control.style.getPropertyValue('--table-row-surface')!==stripe)control.style.setProperty('--table-row-surface',stripe);});expanded.forEach(({parent,control,child,section})=>{
   const stripe=parent.dataset.tableStripe==='even'?'var(--table-stripe-even)':'var(--table-stripe-odd)';
   if(control.style.getPropertyValue('--table-row-surface')!==stripe)control.style.setProperty('--table-row-surface',stripe);
   if(parent.nextElementSibling!==control)parent.after(control);
@@ -29,20 +37,27 @@
   if(child.cells[0].colSpan!==span)child.cells[0].colSpan=span;
   if(control.cells[0].colSpan!==span)control.cells[0].colSpan=span;
  });}
- const body=rows[0]?.parentElement;
+ const body=document.querySelector('[data-table-widget="replenishment-draft"] tbody')||rows[0]?.parentElement;
  if(body)new MutationObserver(syncDetails).observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','style','data-table-stripe']});
  function toggleSkus(id){
-  const section=document.getElementById('rp-skus-'+id),parent=rows.find(row=>row.dataset.item===id);if(!section||!parent)return;
+  const parent=rows.find(row=>row.dataset.item===id);if(!parent)return;let section=document.getElementById('rp-skus-'+id);const detailUrl=(parent.querySelector('[data-sku-details-url]')||collapsedControls.get(id)?.control.querySelector('[data-sku-details-url]'))?.dataset.skuDetailsUrl;
+  if(!section&&detailUrl){section=document.createElement('section');section.id='rp-skus-'+id;section.className='rp-sku-details';section.dataset.rpSales='';section.hidden=true;document.body.append(section);}if(!section)return;
   if(!expanded.has(id)){
-   const child=document.createElement('tr'),cell=document.createElement('td'),control=document.createElement('tr'),controlCell=document.createElement('td');
+   const child=document.createElement('tr'),cell=document.createElement('td'),control=collapsedControls.get(id)?.control||document.createElement('tr'),controlCell=control.cells[0]||document.createElement('td');
    child.className='rp-detail-row';control.className='rp-toggle-row';
    cell.colSpan=controlCell.colSpan=parent.cells.length;
-   control.append(controlCell);controlCell.append(parent.querySelector('.rp-sku-toggle'));
+   if(!controlCell.parentElement)control.append(controlCell);const toggle=parent.querySelector('.rp-sku-toggle');if(toggle)controlCell.append(toggle);
    child.append(cell);cell.append(section);expanded.set(id,{parent,control,child,section});
   }
   section.hidden=!section.hidden;
   document.querySelectorAll('[data-skus-open]').forEach(button=>{if(button.dataset.skusOpen===id){button.setAttribute('aria-expanded',String(!section.hidden));button.setAttribute('aria-controls',section.id);button.setAttribute('aria-label',section.hidden?'Expand SKU rows':'Collapse SKU rows');button.setAttribute('title',section.hidden?'Expand SKU rows':'Collapse SKU rows');}});
-  syncDetails();
+  syncDetails();if(!section.hidden&&detailUrl&&!section.dataset.detailsLoaded)loadSkuDetails(parent,section,detailUrl);
+ }
+ async function loadSkuDetails(parent,section,url){
+  const id=parent.dataset.item;if(detailRequests.has(id))return;const controller=new AbortController(),generation=pageGeneration;detailRequests.set(id,controller);section.setAttribute('aria-busy','true');const message=text('small','Loading SKU details…');message.className='cell-note';message.setAttribute('role','status');section.replaceChildren(message);const timer=setTimeout(()=>controller.abort(),15000);
+  try{const target=new URL(url,location.href);if(target.origin!==location.origin||target.pathname!=='/app/inventory/replenishment/items/'+id+'/skus')throw Error('Invalid product request.');const response=await fetch(target,{signal:controller.signal,cache:'no-store',credentials:'same-origin',headers:{Accept:'text/html'}});if(!response.ok||response.redirected)throw Error('SKU details could not be loaded.');const doc=new DOMParser().parseFromString(await response.text(),'text/html'),incoming=doc.querySelector('.rp-sku-details');if(!incoming||incoming.dataset.detailsScope!==scope||incoming.dataset.detailsItem!==id)throw Error('Workspace or product changed.');if(generation!==pageGeneration||!parent.isConnected||!section.isConnected)return;section.replaceChildren(...incoming.childNodes);section.dataset.detailsLoaded='true';window.NextAiTableWidget?.prepareMetrics?.(section);window.NextAiPlatformControls?.enhance(section);syncDetails();}
+  catch(error){if(generation!==pageGeneration||!parent.isConnected||!section.isConnected)return;message.textContent='Could not load SKU details. ';const retry=text('button','Retry');retry.type='button';retry.className='text-button';retry.dataset.skuRetry=id;section.replaceChildren(message,retry);}
+  finally{clearTimeout(timer);if(detailRequests.get(id)===controller)detailRequests.delete(id);section.removeAttribute('aria-busy');}
  }
  function settings(section){if(section==='vendors'){document.dispatchEvent(new CustomEvent('rp:vendors-open'));return;}$('#rp-settings').showModal();window.NextAiStandardTables?.enhance();document.getElementById('rp-'+section)?.scrollIntoView({block:'start'});}
  const metaKey=storageKey?storageKey+':plan':null;
@@ -60,13 +75,25 @@
  if(initialized)markInitialized();
  let dirty=plan.localDirty===true,saveFailed=false,savePrompted=false,saving=false,autoSaveTimer;
  const hasSavedPo=()=>Boolean(plan.id&&plan.revision>0);
+ let cleanState=null;try{cleanState=JSON.parse(sessionStorage.getItem(metaKey+':clean')||'null');}catch{}
+ function rememberCleanPo(){cleanState={plan:{...plan,localDirty:false},items:[...basket.values()].map(i=>({...i}))};try{sessionStorage.setItem(metaKey+':clean',JSON.stringify(cleanState));}catch{}}
+ async function discardPoEdits(){busy=true;controls();try{let restored;
+  if(hasSavedPo()){const saved=await api('/'+plan.id);if(saved.id!==plan.id||!['DRAFT','SUBMITTED'].includes(saved.status)||!Number.isSafeInteger(saved.revision)||saved.revision<1||!Array.isArray(saved.lines)||!saved.lines.every(i=>typeof i.id==='string'&&Number.isFinite(i.pack)&&i.pack>0&&Number.isSafeInteger(i.each)&&i.each>0))throw Error('Saved PO could not be restored. Your changes are retained.');restored={plan:{id:saved.id,name:saved.name,status:saved.status,revision:saved.revision,createdAt:saved.createdAt,pos:saved.pos},items:saved.lines};}
+  else restored=cleanState&&!cleanState.plan?.id&&Array.isArray(cleanState.items)?cleanState:{plan:{id:null,revision:0,name:defaultPlanName(),createdAt:null,status:'DRAFT'},items:[]};
+  plan={...restored.plan};basket.clear();restored.items.forEach(i=>basket.set(i.id,{...i}));dirty=false;saveFailed=false;savePrompted=false;rememberCleanPo();basketView();return true;
+ }catch(error){showNotice(error.message||'Changes could not be discarded. Your current PO is retained.');return false;}finally{busy=false;controls();}}
+
  const validSavedName=name=>typeof name==='string'&&name.trim().length>0&&name.trim().length<=160&&!/draft/i.test(name);
- function updatePoIdentity(){const name=$('[data-current-po-name]'),state=$('[data-current-po-state]');if(name)name.textContent=hasSavedPo()?plan.name:"Initial suggestions";const add=$('[data-po-add-item]');if(add)add.disabled=busy||readOnly()||$('#rp-basket')?.dataset.planCanEdit==='false';if(state)state.textContent=busy?(saving?'Saving…':'Updating…'):saveFailed?'Not saved · retry':readOnly()?'Submitted · read-only':hasSavedPo()?(dirty?'Unsaved changes':'Saved'):'Not saved';}
+ function updatePoIdentity(){const name=$('[data-current-po-name]'),state=$('[data-current-po-state]');if(name)name.textContent=hasSavedPo()?plan.name:"Initial suggestions";const save=$('[data-po-title-save]');if(save){save.hidden=false;save.setAttribute('aria-label',hasSavedPo()?'PO updates save automatically':'Save PO');save.title=hasSavedPo()?'Updates save automatically':'Save PO';}if(save)save.disabled=hasSavedPo()||busy||readOnly()||!basket.size||$('#rp-basket')?.dataset.planCanEdit==='false';const add=$('[data-po-add-item]');if(add)add.disabled=busy||readOnly()||$('#rp-basket')?.dataset.planCanEdit==='false';const status=busy?(saving?'Saving…':'Updating…'):saveFailed?'Not saved · retry':readOnly()?'Submitted · read-only':hasSavedPo()?(dirty?'Unsaved changes':'Saved'):'Not saved';if(state&&state.textContent!==status)state.textContent=status;}
  function promptPoName(){const dialog=$('#rp-name-po');if(!dialog)return;const input=$('[data-po-save-name]');if(!dialog.open){input.value=plan.name.replace(/draft/ig,'').replace(/[-\s]+$/,'').trim();$('[data-po-name-error]').textContent='';dialog.showModal();input.focus();input.select();}savePrompted=true;}
  function commitPoEdit(){dirty=true;persistPlan();updatePoIdentity();if(!hasSavedPo()){if(!savePrompted)promptPoName();return;}clearTimeout(autoSaveTimer);autoSaveTimer=setTimeout(()=>savePlan(false),250);}
  $('[data-po-name-form]')?.addEventListener('submit',async event=>{event.preventDefault();const input=$('[data-po-save-name]');if(!validSavedName(input.value)){input.setCustomValidity('Choose a PO name without “Draft”.');input.reportValidity();return;}input.setCustomValidity('');plan.name=input.value.trim();$('[data-plan-name]').value=plan.name;const button=event.target.querySelector('[type=submit]');button.disabled=true;try{await savePlan(false);}finally{button.disabled=false;}});
  $('[data-po-save-name]')?.addEventListener('input',event=>event.target.setCustomValidity(''));
  document.addEventListener('wheel',event=>{if(event.target.matches('[data-po-cases],.rp-basket-line input[type=number]'))event.preventDefault();},{passive:false});
+ document.addEventListener('click',event=>{document.querySelectorAll('.rp-case-edit[open]').forEach(editor=>{if(editor.contains(event.target)||editor.querySelector('form')?.dataset.saving==='true')return;const row=editor.closest('[data-replenishment-row]'),input=editor.querySelector('[name=units]');if(input)input.value=row.dataset.pack;editor.open=false;});});
+ document.addEventListener('keydown',event=>{if(event.key!=='Escape')return;const editor=event.target.closest('.rp-case-edit[open]');if(editor&&editor.querySelector('form')?.dataset.saving!=='true'){editor.open=false;editor.querySelector('summary').focus();}});
+ let navigatingAway=false;
+ document.addEventListener('click',async event=>{const link=event.target.closest('a[href]');if(!dirty||!link||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||link.target==='_blank'||link.hasAttribute('download'))return;const target=new URL(link.href,location.href);if(target.origin!==location.origin||target.href===location.href||target.hash&&target.pathname===location.pathname&&target.search===location.search)return;event.preventDefault();event.stopImmediatePropagation();if(navigatingAway||busy)return;navigatingAway=true;clearTimeout(autoSaveTimer);try{const accepted=window.NextAiConfirm&&await window.NextAiConfirm({title:'Leave unsaved PO changes?',message:'Leave this page without saving? Your saved POs will not be changed.',accept:'Discard changes',cancel:'Stay'});if(!accepted||!await discardPoEdits())return;if(ownsPage(target))await loadOtherPage(target);else location.assign(target.href);}finally{navigatingAway=false;}},true);
  window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
  async function initializePoView(){
   if(!$('#rp-basket')||$('#rp-basket').dataset.planCanEdit==='false')return;
@@ -96,7 +123,7 @@
    if(!result.ready){if(!explicit) suggestedRetry=setTimeout(()=>{if(!forecastStopped)startSuggestedPo();},5000);throw Error('Forecast is still preparing. Your draft is unchanged.');}
    if(!Array.isArray(result.items)||!result.items.every(i=>i.id&&Number.isFinite(i.pack)&&i.pack>0&&Number.isSafeInteger(i.each)&&i.each>0))throw Error('Suggestions could not be verified. Your current draft is unchanged.');
    basket.clear();result.items.forEach(i=>basket.set(i.id,i));plan={id:null,revision:0,name:defaultPlanName(),createdAt:null,status:'DRAFT'};if(result.items.length||explicit)markInitialized();showNotice('');basketView();feedback('');if(explicit)showNotice('Suggested PO ready · '+basket.size+' items.',true);
-   dirty=false;savePrompted=false;updatePoIdentity();
+   dirty=false;savePrompted=false;rememberCleanPo();persistPlan();updatePoIdentity();
   }catch(error){showNotice(error.message);}
   finally{busy=false;controls();syncPoRows();}
  }
@@ -145,6 +172,7 @@
   try{const forecast=await api('',undefined,'/app/inventory/replenishment/suggested-po');if(plan!==loaded||!forecast.ready||!Array.isArray(forecast.items))return;const ids=new Set(forecast.items.map(i=>i.id));basket.forEach(i=>{if(!ids.has(i.id))i.manualProduct=true;});syncManualRows();syncPoRows();}catch{/* The selected PO remains usable without the forecast. */}
  }
  function syncManualRows(){
+  if(document.querySelector('main[data-purchasing-status="other"]'))return;
   const table=$('[data-table-widget="replenishment-draft"]'),tbody=table?.tBodies[0];if(!tbody)return;
   for(const row of [...rows])if(row.dataset.manualPo==='true'&&!basket.has(row.dataset.item)){row.remove();rows.splice(rows.indexOf(row),1);}
   for(const item of basket.values()){
@@ -205,8 +233,8 @@
    }
    const result=await api(submit?'/submit':'',{termsRevision,id:plan.id,revision:plan.revision,name:plan.name,lines:[...basket.values()].map(i=>({id:i.id,each:i.each}))});
    markInitialized();if(result.id!==plan.id||!Number.isInteger(result.revision)||result.revision<1||result.status!==(submit?'SUBMITTED':'DRAFT')||!Array.isArray(result.lines)||result.lines.length!==basket.size||(submit&&(!Array.isArray(result.pos)||result.pos.length!==new Set(result.lines.map(i=>i.vendorId)).size)))throw Error('Save confirmation was incomplete. Your basket is retained; retry safely.');
-   dirty=false;saveFailed=false;plan={id:result.id,revision:result.revision,name:result.name,createdAt:result.createdAt,status:result.status,pos:result.pos};persistPlan();basketView();feedback('');$('#rp-name-po')?.close();
-   if(submit){$('#rp-basket').close();showNotice('PO submitted internally. Available in Submitted history. Nothing sent to vendors.',true);}else showNotice('PO saved.',true);return true;
+   dirty=false;saveFailed=false;plan={id:result.id,revision:result.revision,name:result.name,createdAt:result.createdAt,status:result.status,pos:result.pos};rememberCleanPo();persistPlan();basketView();feedback('');$('#rp-name-po')?.close();
+   if(submit){$('#rp-basket').close();showNotice('PO submitted internally. Available in Submitted history. Nothing sent to vendors.',true);}else showNotice('');return true;
   }catch(error){saveFailed=true;const nameError=$('[data-po-name-error]');if(nameError)nameError.textContent=error.message;feedback(error.message);showNotice('PO not saved. Your changes are retained. Open the PO and retry Save PO.');return false;}finally{busy=false;saving=false;controls();}
  }
  async function loadPlan(value){
@@ -215,7 +243,7 @@
   busy=true;controls();
   try{const saved=await api('/'+value.id);
    if(saved.id!==value.id||!['DRAFT','SUBMITTED'].includes(saved.status)||!Number.isInteger(saved.revision)||!Array.isArray(saved.lines)||!saved.lines.every(i=>typeof i.id==='string'&&Number.isFinite(i.pack)&&i.pack>0&&Number.isSafeInteger(i.each)&&i.each>0))throw Error('Saved PO could not be verified. Your current PO is retained.');
-   markInitialized();plan={id:saved.id,name:saved.name,status:saved.status,revision:saved.revision,createdAt:saved.createdAt,pos:saved.pos};basket.clear();saved.lines.forEach(i=>basket.set(i.id,i));dirty=false;saveFailed=false;savePrompted=false;persistPlan();basketView();feedback(readOnly()?'Submitted POs are read-only.':'');chooser.close();markLoadedManualRows(plan);
+   markInitialized();plan={id:saved.id,name:saved.name,status:saved.status,revision:saved.revision,createdAt:saved.createdAt,pos:saved.pos};basket.clear();saved.lines.forEach(i=>basket.set(i.id,i));dirty=false;saveFailed=false;savePrompted=false;rememberCleanPo();persistPlan();basketView();feedback(readOnly()?'Submitted POs are read-only.':'');chooser.close();markLoadedManualRows(plan);
   }catch(e){showNotice(e.message);const host=$('[data-plan-saved-list]');host.prepend(text('p',e.message));}finally{busy=false;controls();}
  }
  async function confirmDiscard(){return window.NextAiConfirm?window.NextAiConfirm({title:'Leave current PO changes?',message:'Your unsaved changes will be discarded. To keep them, cancel and save this PO first.',accept:'Discard changes'}):window.confirm('Discard current unsaved PO changes?');}
@@ -238,6 +266,7 @@
  }
  $('[data-plan-vendor]')?.addEventListener('change',basketView);
  document.addEventListener('rp:vendors-updated',event=>{const choice=$('[data-plan-vendor]'),selected=choice.value;let replacement=selected;for(const vendor of event.detail.vendors){for(const item of basket.values())if(item.vendorId===vendor.id){if(item.vendor===selected)replacement=vendor.name;item.vendor=vendor.name;}document.querySelectorAll('#rp-vendors tr[data-picture-id]').forEach(row=>{if(row.dataset.pictureId===vendor.id)row.querySelector('.rp-vendor-identity strong').textContent=vendor.name;});}persistBasket();basketView();choice.value=[...choice.options].some(o=>o.value===replacement)?replacement:'';choice.dispatchEvent(new Event('platform-choice-sync'));basketView();});
+ $('[data-po-title-save]')?.addEventListener('click',()=>promptPoName());
  $('[data-plan-save]')?.addEventListener('click',()=>{if(!hasSavedPo())promptPoName();else savePlan(false);});$('[data-plan-submit]')?.addEventListener('click',()=>{if(!hasSavedPo()){promptPoName();feedback('Save and name this PO before submitting.');}else savePlan(true);});
  $('[data-plan-export]')?.addEventListener('click',exportBasket);$('[data-plan-list]')?.addEventListener('click',()=>savedPlans('DRAFT'));$('[data-plan-history]')?.addEventListener('click',()=>savedPlans('SUBMITTED'));
  $('[data-plan-name]')?.addEventListener('input',event=>{plan.name=event.target.value;persistPlan();});
@@ -253,7 +282,7 @@
   let message=form.querySelector('[role="status"]');if(!message){message=text('small','');message.setAttribute('role','status');form.append(message);}
   button.disabled=true;message.textContent='Saving…';
   try{
-   const data=new FormData(form);data.set('inline','true');
+   form.dataset.saving='true';const data=new FormData(form);data.set('inline','true');
    const response=await fetch(form.action,{method:'POST',body:data,headers:{Accept:'application/json'}});
    if(!response.ok)throw new Error('Save failed');
    const result=await response.json(),pack=Number(result.pack);
@@ -267,9 +296,9 @@
     row.dataset.cases=String(result.cases);const suggestion=row.querySelector('[data-suggested-cases]');if(suggestion)suggestion.textContent=formatCases(result.cases);const eachNote=row.querySelector('[data-suggested-each]');if(eachNote)eachNote.textContent=result.each+' each';
     syncPoRows();
    }
-   message.textContent='Case size saved. Basket quantities are unchanged.';
+   updateDemand(row);window.NextAiTableWidget?.updateWeeklyScale?.(row);row.querySelectorAll('.item-weekly-sales .weekly-sales span[data-value]').forEach(bar=>{const lines=(bar.dataset.tooltip||bar.title).split('\n');if(lines.length===3){lines[2]=displayCases(Number(bar.dataset.value)/pack)+' case ('+bar.dataset.value+' units)';const years=bar.getAttribute('aria-label')?.match(/ · \d{4}–\d{4}$/)?.[0]||'';bar.title=lines.join('\n');bar.setAttribute('aria-label',bar.title+' · '+Number(bar.dataset.value)+' units / '+pack+' units per case = '+(Number(bar.dataset.value)/pack)+' cases'+years);}});message.textContent='Case size saved. Basket quantities are unchanged.';form.closest('details').open=false;form.closest('details').querySelector('summary').focus();
   }catch{message.textContent='Could not save case size. Your basket and table position are unchanged. Please retry.';}
-  finally{button.disabled=false;}
+  finally{button.disabled=false;delete form.dataset.saving;}
  });
  if($('[data-basket-count]'))basketView();
  window.addEventListener('pageshow',event=>{
@@ -280,6 +309,7 @@
  });
  document.addEventListener('click',event=>{
   const menuEntry=event.target.closest('.sidebar a[href="/app/inventory/replenishment"]');if(menuEntry){try{sessionStorage.removeItem(storageKey+':entered');}catch{}}
+  const detailRetry=event.target.closest('[data-sku-retry]');if(detailRetry){const parent=rows.find(row=>row.dataset.item===detailRetry.dataset.skuRetry),section=document.getElementById('rp-skus-'+detailRetry.dataset.skuRetry);if(parent&&section)loadSkuDetails(parent,section,(parent.querySelector('[data-sku-details-url]')||collapsedControls.get(parent.dataset.item)?.control.querySelector('[data-sku-details-url]'))?.dataset.skuDetailsUrl);return;}
   const open=event.target.closest('[data-skus-open]');if(open){toggleSkus(open.dataset.skusOpen);return;}
   const skuTable=event.target.closest('.rp-sku-details');
   if(skuTable&&!event.target.closest('a,button,input,select,textarea')){toggleSkus(skuTable.id.slice('rp-skus-'.length));return;}
@@ -302,7 +332,7 @@
  });
  if(location.hash==='#vendors')settings('vendors');
  // Wait for shared table setup, then show every item's picture-free SKU lines.
- const openAll=()=>rows.forEach(row=>{if(document.getElementById('rp-skus-'+row.dataset.item)?.hidden)toggleSkus(row.dataset.item);});
+ const openAll=()=>{if(document.querySelector('main[data-purchasing-status=other]')){initializeSkuControls();return;}rows.forEach(row=>{if(document.getElementById('rp-skus-'+row.dataset.item)?.hidden)toggleSkus(row.dataset.item);});};
  const refreshForm=document.querySelector('form[action$="/replenishment/refresh"]'),syncButton=refreshForm?.querySelector('[data-rp-sync]'),refreshCommand=document.querySelector('[data-rp-refresh]');
  refreshCommand?.addEventListener('click',()=>{if(syncButton&&!syncButton.disabled)refreshForm.requestSubmit(syncButton);});
  refreshForm?.addEventListener('submit',event=>{if(refreshForm.dataset.submitting){event.preventDefault();return;}refreshForm.dataset.submitting='true';refreshForm.setAttribute('aria-busy','true');requestAnimationFrame(()=>{syncButton.disabled=true;if(refreshCommand)refreshCommand.disabled=true;syncButton.querySelector('[data-sync-label]').textContent='Preparing…';});});
@@ -312,12 +342,28 @@
  document.querySelector('#thread-conversation-start')?.addEventListener('submit',rememberView);
  document.addEventListener('table:search-navigation',event=>{rememberView();if(!viewKey)return;try{const saved=JSON.parse(sessionStorage.getItem(viewKey));saved.url=event.detail.url;sessionStorage.setItem(viewKey,JSON.stringify(saved));}catch{}});
  function restoreView(){if(!viewKey)return;try{const saved=JSON.parse(sessionStorage.getItem(viewKey)||'null');sessionStorage.removeItem(viewKey);if(!saved||saved.url!==location.pathname+location.search)return;for(const id of saved.closed||[]){const section=document.getElementById('rp-skus-'+id);if(section&&!section.hidden)toggleSkus(id);}requestAnimationFrame(()=>window.scrollTo(0,saved.y||0));}catch{}}
+ const pageTable=document.querySelector('[data-table-widget="replenishment-draft"]'),pageCard=pageTable?.closest('.data-card');
+ const ownsPage=url=>{try{const target=new URL(url,location.href);return forecastRoot?.dataset.purchasingStatus==='other'&&target.origin===location.origin&&target.pathname==='/app/inventory/replenishment'&&target.searchParams.get('status')==='other';}catch{return false;}};
+ async function loadOtherPage(url,{replace=false,pop=false}={}){
+  const target=new URL(url,location.href);if(!ownsPage(target))return;if(pageRequest?.url===target.href)return;pageRequest?.controller.abort();const controller=new AbortController(),ticket=++pageSequence;pageRequest={controller,url:target.href};const searchInput=pageCard.querySelector('.rp-search input[name="q"]'),searchAtStart=searchInput?.value;pageTable.setAttribute('aria-busy','true');showNotice('Loading products…');const timer=setTimeout(()=>controller.abort(),15000);
+  try{const response=await fetch(target,{signal:controller.signal,cache:'no-store',credentials:'same-origin',headers:{Accept:'text/html','X-Replenishment-Page':'rows'}});if(!response.ok||response.redirected)throw Error('Products could not be loaded.');const doc=new DOMParser().parseFromString(await response.text(),'text/html'),incoming=doc.querySelector('[data-purchasing-scope]'),table=incoming?.querySelector('[data-table-widget="replenishment-draft"]'),pager=incoming?.querySelector('.rp-pagination'),oldPager=pageCard.querySelector('.rp-pagination');if(!incoming||incoming.dataset.purchasingScope!==scope||incoming.dataset.purchasingStatus!=='other'||(incoming.dataset.query||'')!==(target.searchParams.get('q')||'')||!table?.tBodies[0]||!pager||!oldPager)throw Error('Workspace or results changed.');const page=Number(pager.dataset.page),pages=Number(pager.dataset.pageMax),size=Number(pager.dataset.pageSize),requested=Math.max(0,Number(target.searchParams.get('page')||0));if(!Number.isSafeInteger(page)||!Number.isSafeInteger(pages)||pages<1||![25,50,100].includes(size)||page!==Math.min(requested,pages-1)||table.querySelectorAll('[data-replenishment-row]').length>size)throw Error('Invalid page response.');if(ticket!==pageSequence||!pageTable.isConnected||!ownsPage(target))return;
+   const canonical=new URL(target);canonical.searchParams.set('page',String(page));canonical.searchParams.set('size',String(size));table.querySelectorAll('[data-replenishment-row]').forEach(row=>row.dataset.parentUrl=canonical.pathname+canonical.search);window.NextAiTableWidget.prepareIncomingRows(table,pageTable);
+   ++pageGeneration;detailRequests.forEach(request=>request.abort());detailRequests.clear();expanded.clear();collapsedControls.clear();body.replaceChildren(...table.tBodies[0].childNodes);body.querySelectorAll('td[colspan]').forEach(cell=>cell.colSpan=pageTable.tHead.rows[0].cells.length);rows.splice(0,rows.length,...body.querySelectorAll('[data-replenishment-row]'));rows.forEach(updateDemand);initializeSkuControls();for(const key of ['page','pageMax','pageSize'])oldPager.dataset[key]=pager.dataset[key];if(oldPager.firstElementChild&&pager.firstElementChild)oldPager.firstElementChild.textContent=pager.firstElementChild.textContent;
+   pageCard.querySelectorAll('.rp-status-tabs [data-status]').forEach(tab=>{const fresh=incoming.querySelector('.rp-status-tabs [data-status="'+tab.dataset.status+'"] b');if(fresh&&tab.querySelector('b'))tab.querySelector('b').textContent=fresh.textContent;});for(const key of ['forecastPending','forecastFailed']){forecastRoot.dataset[key]=incoming.dataset[key];pageCard.dataset[key]=incoming.dataset[key];}const oldTime=pageCard.querySelector('[data-forecast-time]'),newTime=incoming.querySelector('[data-forecast-time]');if(oldTime&&newTime){oldTime.dateTime=newTime.dateTime;oldTime.textContent=newTime.textContent;oldTime.title=newTime.title;}
+   if(!pop){if(replace)history.replaceState(history.state,'',canonical);else history.pushState(history.state,'',canonical);}else if(canonical.href!==location.href)history.replaceState(history.state,'',canonical);committedUrl=canonical.href;if(searchInput&&searchInput.value===searchAtStart)searchInput.value=canonical.searchParams.get('q')||'';pageTable.dispatchEvent(new Event('table:page-loaded'));pageTable.dispatchEvent(new Event('table:rows-replaced'));window.NextAiPlatformControls?.enhance(body);window.NextAiStandardTables?.enhance();basketView();syncPoRows();pageTable.dispatchEvent(new Event('table:refresh'));showNotice('');
+  }catch(error){if(ticket!==pageSequence||!pageTable.isConnected)return;if(pop&&committedUrl)history.replaceState(history.state,'',committedUrl);if(searchInput&&searchInput.value===searchAtStart)searchInput.value=new URL(committedUrl,location.href).searchParams.get('q')||'';showNotice('Could not load products. Your current page and PO are retained. ');const retry=text('button','Retry');retry.type='button';retry.className='text-button';retry.onclick=()=>loadOtherPage(target,{replace,pop});$('.rp-notice')?.append(retry);}
+  finally{clearTimeout(timer);if(pageRequest?.controller===controller){pageRequest=null;pageTable.removeAttribute('aria-busy');}}
+ }
+ pageTable?.addEventListener('table:page-navigation',event=>{if(!ownsPage(event.detail?.url))return;event.preventDefault();loadOtherPage(event.detail.url);});
+ document.addEventListener('table:search-navigation',event=>{if(!ownsPage(event.detail?.url))return;event.preventDefault();loadOtherPage(event.detail.url);});
+ window.addEventListener('popstate',()=>{if(ownsPage(location.href))loadOtherPage(location.href,{pop:true});else if(forecastRoot?.dataset.purchasingStatus==='other')location.reload();});
+ window.addEventListener('pagehide',()=>{++pageSequence;++pageGeneration;pageRequest?.controller.abort();detailRequests.forEach(request=>request.abort());detailRequests.clear();});
  let forecastStopped=false;window.addEventListener('pagehide',()=>{forecastStopped=true;clearTimeout(suggestedRetry);});window.addEventListener('pageshow',event=>{if(event.persisted&&forecastRoot?.dataset.forecastPending==='true'){forecastStopped=false;checkForecast();}});
  async function checkForecast(){
   if(forecastStopped)return;
   try{const response=await fetch('/app/inventory/replenishment/forecast-state',{headers:{Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error();const state=await response.json();
    if(state.failed){enableRefresh('Retry forecast');return;}
-   if(state.ready&&!state.pending&&!busy&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,textarea,select')){rememberView();location.reload();return;}
+   if(state.ready&&!state.pending&&!busy&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,textarea,select')){rememberView();if(forecastRoot.dataset.purchasingStatus==='other')await loadOtherPage(location.href,{replace:true});else location.reload();return;}
   }catch{enableRefresh('Sync now');return;}
   setTimeout(checkForecast,2000);
  }
