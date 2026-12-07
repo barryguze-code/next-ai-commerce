@@ -15,6 +15,9 @@ public class ProfitRepository {
     private final NamedParameterJdbcTemplate named;
     private final ProfitCostRepository costs;
     private PackageRecipes recipes;
+    private FbmPackagingEstimates packagingEstimates;
+    @org.springframework.beans.factory.annotation.Autowired
+    void configurePackagingEstimates(FbmPackagingEstimates value){packagingEstimates=value;}
     @org.springframework.beans.factory.annotation.Autowired
     void configureRecipes(PackageRecipes value){recipes=value;}
     private com.nextaicommerce.platform.fees.AmazonFeeVarianceRepository acceptedFees;
@@ -36,7 +39,9 @@ public class ProfitRepository {
     public record View(String key,String kind,String title,String currency,LocalDate date,List<Line> lines,
                        List<PackageCost> packages,ProfitEstimate.Breakdown totals,String note,String packageType,
                        boolean fba,BigDecimal fbaFee,BigDecimal inboundShippingCost,BigDecimal placementFee,
-                       BigDecimal fbaReferralFee,String inboundSource,String feeSource,String feeSourceSummary) {
+                       BigDecimal fbaReferralFee,String inboundSource,String feeSource,String feeSourceSummary,
+                       String packagingEstimateSource) {
+        public View(String key,String kind,String title,String currency,LocalDate date,List<Line> lines,List<PackageCost> packages,ProfitEstimate.Breakdown totals,String note,String packageType,boolean fba,BigDecimal fbaFee,BigDecimal inboundShippingCost,BigDecimal placementFee,BigDecimal fbaReferralFee,String inboundSource,String feeSource,String feeSourceSummary){this(key,kind,title,currency,date,lines,packages,totals,note,packageType,fba,fbaFee,inboundShippingCost,placementFee,fbaReferralFee,inboundSource,feeSource,feeSourceSummary,null);}
         public View(String key,String kind,String title,String currency,LocalDate date,List<Line> lines,List<PackageCost> packages,ProfitEstimate.Breakdown totals,String note,String packageType,boolean fba,BigDecimal fbaFee,BigDecimal inboundShippingCost,BigDecimal placementFee,BigDecimal fbaReferralFee,String inboundSource){this(key,kind,title,currency,date,lines,packages,totals,note,packageType,fba,fbaFee,inboundShippingCost,placementFee,fbaReferralFee,inboundSource,null,null);}
         public View(String key,String kind,String title,String currency,LocalDate date,List<Line> lines,List<PackageCost> packages,ProfitEstimate.Breakdown totals,String note,String packageType,boolean fba,BigDecimal fbaFee,BigDecimal inboundShippingCost,BigDecimal placementFee,BigDecimal fbaReferralFee){this(key,kind,title,currency,date,lines,packages,totals,note,packageType,fba,fbaFee,inboundShippingCost,placementFee,fbaReferralFee,null);}
         public View(String key,String kind,String title,String currency,LocalDate date,List<Line> lines,List<PackageCost> packages,ProfitEstimate.Breakdown totals,String note,String packageType,boolean fba,BigDecimal fbaFee,BigDecimal inboundShippingCost,BigDecimal placementFee){this(key,kind,title,currency,date,lines,packages,totals,note,packageType,fba,fbaFee,inboundShippingCost,placementFee,null);}
@@ -107,6 +112,10 @@ public class ProfitRepository {
             skuPackages.computeIfAbsent(text(saved,"seller_sku"),k->new ArrayList<>()).add(new PackageCost(text(saved,"description"),decimal(saved,"amount")));
         LocalDate today=planningDate==null?LocalDate.now(java.time.ZoneId.of("America/Los_Angeles")):planningDate;
         var recipePackages=recipes==null?Map.<String,List<PackageCost>>of():recipes.packages(tenant,connection,"SKU",keys,today);
+        var estimateKeys=rows.stream().filter(r->"USD".equals(text(r,"currency"))&&Set.of("MFN","DEFAULT","FBM").contains(text(r,"fulfillment_channel").toUpperCase(Locale.ROOT))
+            &&!skuPackages.containsKey(text(r,"seller_sku"))&&!recipePackages.containsKey(text(r,"seller_sku"))&&text(r,"package_name").isBlank()
+            &&text(r,"profit_package_type").isBlank()&&!Boolean.TRUE.equals(r.get("package_merged"))).map(r->text(r,"seller_sku")).toList();
+        var estimatedPackages=packagingEstimates==null?Map.<String,FbmPackagingEstimates.Estimate>of():packagingEstimates.forSkus(tenant,connection,estimateKeys,today);
         for(var r:rows){
             String key=text(r,"seller_sku"),currency=text(r,"currency");
             var type=packageType(text(r,"profit_package_type"),text(r,"package_name"),text(r,"carrier"));
@@ -114,7 +123,14 @@ public class ProfitRepository {
             var packages=(Boolean.TRUE.equals(r.get("package_merged"))?Map.<String,List<PackageCost>>of():skuPackages).getOrDefault(key,amount==null?List.<PackageCost>of():List.of(new PackageCost(text(r,"package_display").isBlank()?(type==null?text(r,"package_name"):type.name()):text(r,"package_display"),amount)));
             if(recipePackages.containsKey(key)&&!Set.of("AFN","AMAZON").contains(text(r,"fulfillment_channel")))packages=recipePackages.get(key);
             var lines=List.of(new Line(key,text(r,"item_name"),1,decimal(r,"price"),decimal(r,"cost"),decimal(r,"other_cost_per_sku"),BigDecimal.ZERO));
-            result.put(key,view(key,"SKU",text(r,"item_name"),currency,today,lines,packages,text(r,"fulfillment_channel"),type));
+            String estimateSource=null;
+            if("USD".equals(currency)&&packages.isEmpty()&&!skuPackages.containsKey(key)&&!recipePackages.containsKey(key)
+                &&text(r,"package_name").isBlank()&&text(r,"profit_package_type").isBlank()&&!Boolean.TRUE.equals(r.get("package_merged"))){
+                var estimated=estimatedPackages.get(key);if(estimated!=null){packages=estimated.packages();estimateSource=estimated.source();}
+            }
+            var v=view(key,"SKU",text(r,"item_name"),currency,today,lines,packages,text(r,"fulfillment_channel"),type);
+            if(estimateSource!=null)v=new View(v.key(),v.kind(),v.title(),v.currency(),v.date(),v.lines(),v.packages(),v.totals(),v.note()+" "+estimateSource,v.packageType(),v.fba(),v.fbaFee(),v.inboundShippingCost(),v.placementFee(),v.fbaReferralFee(),v.inboundSource(),v.feeSource(),v.feeSourceSummary(),estimateSource);
+            result.put(key,v);
         }
         return withFbaFees(tenant,connection,result);
     }

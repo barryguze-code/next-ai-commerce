@@ -48,8 +48,9 @@ public class CollaborationMentionService {
         }catch(Exception exception){log.error("Reply mention could not be queued — conversation {}. The message remains saved.",posted.reviewId(),exception);}
     }
 
-    public void assign(UUID tenantId,UUID reviewId,String actor,Set<UUID> people){
-        if(repository.assign(tenantId,reviewId,actor,people,true)!=null)notifications.deliverAsync(tenantId);
+    public void assign(UUID tenantId,UUID reviewId,String actor,Set<UUID> people){assign(tenantId,reviewId,actor,people,null);}
+    public void assign(UUID tenantId,UUID reviewId,String actor,Set<UUID> people,java.time.Instant expectedUpdatedAt){
+        if((expectedUpdatedAt==null?repository.assign(tenantId,reviewId,actor,people,true):repository.assign(tenantId,reviewId,actor,people,true,expectedUpdatedAt))!=null)notifications.deliverAsync(tenantId);
     }
 
     public void queueCompletion(UUID tenantId, CollaborationRepository.PostedMessage posted, String authorEmail) {

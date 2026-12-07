@@ -93,3 +93,6 @@
 #profit-dialog .profit-packaging-match .profit-section-title{justify-content:flex-start;flex-wrap:wrap;gap:8px}
 
 #profit-dialog .profit-header-copy [data-profit-subtitle]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.35;max-height:2.7em}
+
+/* Server-provenance planning values remain estimates until an explicit save. */
+.profit-packaging-estimated>span,.profit-fee-tooltip .profit-packaging-estimated-value,#profit-dialog .profit-packaging-estimated-value{color:var(--amber,#b7791f)!important}

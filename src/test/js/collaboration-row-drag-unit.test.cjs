@@ -1,0 +1,22 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');const {JSDOM}=require('jsdom');
+const source=fs.readFileSync('src/main/resources/static/js/personal-collaboration.js','utf8');
+function fixture(){
+ const dom=new JSDOM('<main id="root"><table><tbody><tr id="REVIEWa" data-card-id="REVIEWa"><td><button class="personal-priority-handle">Grip</button><button class="personal-subject-open" id="subject">Open messages</button><button id="people">People</button><input id="input"></td></tr><tr id="REVIEWb" data-card-id="REVIEWb"><td>B</td></tr></tbody></table></main>');const w=dom.window,article=w.document.getElementById('REVIEWa'),target=w.document.getElementById('REVIEWb');let hit=target,change=true;const saves=[];
+ w.document.elementFromPoint=()=>hit;target.getBoundingClientRect=()=>({top:20,height:40});article.getBoundingClientRect=()=>({top:0,left:0,width:200,height:20});const preview=w.document.createElement('div');preview.hidden=true;preview.style.opacity='.9';preview.inert=true;preview.setAttribute('aria-hidden','true');const previewContent=preview.attachShadow({mode:'closed'});w.document.body.append(preview);
+ const ctx=vm.createContext({document:w.document,window:w,dragPreview:preview,dragPreviewContent:previewContent,root:w.document.getElementById('root'),busy:false,dragged:null,pointerDrag:null,refreshQueued:false,page:{rows:[{card:{key:{type:'REVIEW',id:'a'}}},{card:{key:{type:'REVIEW',id:'b'}}}]},getComputedStyle:w.getComputedStyle,requestAnimationFrame:()=>1,cancelAnimationFrame(){},scope:'ASSIGNED',changesOrder:()=>change,reorder:(...args)=>saves.push(args),refreshVisibleQueue(){},setTimeout});
+ const start=source.indexOf('    function bindRowDrag('),end=source.indexOf('    function paintReorderHighlights(',start);vm.runInContext(source.slice(start,end)+'\nwindow.bind=bindRowDrag;',ctx);w.bind(article,{type:'REVIEW',id:'a'});
+ function pointer(type,el,x=0,y=0){const e=new w.MouseEvent(type,{button:0,bubbles:true,cancelable:true,clientX:x,clientY:y});Object.defineProperty(e,'pointerId',{value:1});el.dispatchEvent(e);return e;}
+ return {w,article,target,ctx,saves,pointer,preview,previewContent,setHit:n=>hit=n,setChange:v=>change=v};
+}
+test('first Subject press-drag grabs immediately after threshold, while ordinary click opens messages',()=>{
+ const f=fixture(),button=f.w.document.getElementById('subject');let clicks=0;button.onclick=()=>clicks++;
+ f.pointer('pointerdown',button);f.pointer('pointermove',button,2,1);assert.equal(f.ctx.dragged,null);f.pointer('pointerup',button,2,1);button.click();assert.equal(clicks,1);
+ f.pointer('pointerdown',button);f.pointer('pointermove',button,10,25);assert.equal(f.ctx.dragged.id,'a');assert.equal(f.preview.hidden,false);assert.equal(f.preview.style.opacity,'0.9');assert.equal(f.previewContent.querySelector('[id],[data-card-id],[data-focus-key]'),null);assert.equal(f.w.document.querySelectorAll('#subject').length,1);assert.equal(f.target.classList.contains('personal-drop-before'),true);
+ f.pointer('pointerup',button,10,25);button.click();assert.equal(clicks,1);assert.equal(f.saves.length,1);assert.equal(f.ctx.pointerDrag,null);assert.equal(f.preview.hidden,true);assert.equal(f.previewContent.childNodes.length,0);
+});
+test('People buttons and editable inputs retain their functions instead of being drag origins',()=>{for(const id of ['people','input']){const f=fixture();f.pointer('pointerdown',f.w.document.getElementById(id));f.pointer('pointermove',f.article,10,25);assert.equal(f.ctx.pointerDrag,null);assert.equal(f.ctx.dragged,null);}});
+test('no-op and source positions have no destination line or save; cancel resets the next first drag',()=>{
+ const f=fixture();f.setChange(false);f.pointer('pointerdown',f.article);f.pointer('pointermove',f.article,10,25);assert.equal(f.target.matches('.personal-drop-before,.personal-drop-after'),false);f.pointer('pointerup',f.article,10,25);assert.equal(f.saves.length,0);
+ f.setChange(true);f.pointer('pointerdown',f.article);f.pointer('pointermove',f.article,10,25);f.setHit(f.article);f.pointer('pointermove',f.article,12,5);assert.equal(f.target.matches('.personal-drop-before,.personal-drop-after'),false);
+ f.pointer('pointercancel',f.article);assert.equal(f.ctx.pointerDrag,null);assert.equal(f.article.classList.contains('personal-dragging'),false);assert.equal(f.saves.length,0);assert.equal(f.preview.hidden,true);assert.equal(f.previewContent.childNodes.length,0);
+});

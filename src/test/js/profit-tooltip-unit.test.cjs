@@ -3,6 +3,7 @@ const source=fs.readFileSync('src/main/resources/static/js/profit.js','utf8');
 function fixture(){
  const events={},nodes=[],views=new Map();
  const el=(tag,text,cls)=>({tag,textContent:text,className:cls,dataset:{},style:{},children:[],attrs:{},hidden:false,
+  querySelector(selector){return selector==='dd:last-child'?this.children.filter(n=>n.tag==='dd').at(-1):null},classList:{add(){}},
   append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},
   addEventListener(){},contains(n){return n===this},getBoundingClientRect(){return {left:950,top:660,bottom:680,width:238,height:170}}});
  const context=vm.createContext({el,views,innerWidth:1000,innerHeight:700,clearTimeout,setTimeout,money:n=>n==null?'Pending':'$'+Number(n).toFixed(2),document:{body:{append(n){nodes.push(n)}},addEventListener(k,fn){events[k]=fn}},window:{addEventListener(){}}});
@@ -48,4 +49,14 @@ test('FBA breakdown separates transportation and placement without an extra comb
 
 test('Shopify cost tooltip reports mapped costs without inventing payment or Amazon fees',()=>{
  const f=fixture();f.views.set(f.button,{kind:'SHOPIFY_ORDER',currency:'USD',totals:{revenue:40,productCost:12,shippingCost:14.20}});vm.runInContext('showFees(button)',f.context);const values=f.tip.children[1].children.map(n=>n.textContent);assert.ok(values.includes('$12.00'));assert.ok(values.includes('$14.20'));assert.ok(!values.includes('Referral fee'));assert.match(f.tip.children[2].textContent,/Estimate excludes payment fees, customer shipping, tax and refunds/);
+});
+
+test('unconfirmed packaging disclosure is only Estimated in the cost tooltip',()=>{
+ const f=fixture(),view=f.views.get(f.button);
+ view.packagingEstimateSource='Detailed internal estimate provenance that must not become hover prose';
+ vm.runInContext('showFees(button)',f.context);
+ const text=f.tip.children[1].children.map(n=>n.textContent);
+ assert.equal(text.at(-1),'Estimated');
+ assert.ok(!text.some(t=>String(t).includes('Detailed internal')));
+ assert.equal(view.packagingEstimateSource,'Detailed internal estimate provenance that must not become hover prose');
 });

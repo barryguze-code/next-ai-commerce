@@ -1,6 +1,10 @@
 (() => {
     const root = document.querySelector('#personal-queue');
     if (!root) return;
+    // One inert shadow surface: snapshots never enter table/widget initialization or live queries.
+    const dragPreview=document.createElement('div');dragPreview.hidden=true;dragPreview.inert=true;
+    dragPreview.setAttribute('aria-hidden','true');dragPreview.style.cssText='position:fixed;left:0;top:0;pointer-events:none;opacity:.9;z-index:4;';
+    const dragPreviewContent=dragPreview.attachShadow({mode:'closed'});root.append(dragPreview);
     const account = {value:''}, search = root.querySelector('#personal-search');
     const size = root.querySelector('#personal-size'), status = root.querySelector('#personal-status');
     const storage = 'collaboration.personal.' + root.dataset.user;
@@ -22,7 +26,8 @@
         const {focused,...anchor}=viewport.capture();
         sessionStorage.setItem(storage+'.anchor',JSON.stringify(anchor));
     });
-    let page, busy = false, generation=0, dragged=null;
+    let page, busy = false, generation=0, dragged=null, pointerDrag=null;
+    const reorderHighlights=new Map();let reorderHighlightTimer;
     const selectedAssignees=new Set(Array.isArray(filters.assignedUsers)?filters.assignedUsers:[]);
     const selectedParticipants=new Set(Array.isArray(filters.participantUsers)?filters.participantUsers:[]);
     let scope=filters.scope||'ASSIGNED';
@@ -117,29 +122,12 @@
 
                 if(ranked){
                     const priority=element('td','',article);priority.dataset.column='priority';priority.className='personal-priority-cell';
-                    const grip=element('button','⠿',priority);grip.type='button';grip.className='personal-priority-handle';grip.draggable=true;
+                    const grip=element('button','⠿',priority);grip.type='button';grip.className='personal-priority-handle';grip.draggable=false;
                     grip.dataset.focusKey='priority';grip.setAttribute('aria-label','Move priority for '+c.title);
                     grip.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');
                     element('span',row.position==null?'—':String(row.position),priority).dataset.priorityNumber='';
                     if(row.position!=null){
-                        article.draggable=true;
-                        article.ondragstart=event=>{
-                            if(busy||!event.target.closest('.personal-priority-handle')){event.preventDefault();return;}
-                            dragged=c.key;article.classList.add('personal-dragging');event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',article.id);
-                        };
-                        article.ondragend=()=>{dragged=null;clearInsertion();article.classList.remove('personal-dragging');};
-                        article.ondragover=event=>{
-                            if(!dragged||sameKey(dragged,c.key)||scope!=='ASSIGNED')return;
-                            event.preventDefault();event.dataTransfer.dropEffect='move';clearInsertion();
-                            const after=event.clientY>article.getBoundingClientRect().top+article.offsetHeight/2;
-                            article.classList.add(after?'personal-drop-after':'personal-drop-before');
-                            article.classList.toggle('personal-drop-unchanged',!changesOrder(dragged,c.key,after));
-                        };
-                        article.ondrop=event=>{
-                            event.preventDefault();const from=dragged;dragged=null;
-                            const after=article.classList.contains('personal-drop-after');clearInsertion();
-                            if(from&&!sameKey(from,c.key)&&changesOrder(from,c.key,after))reorder(from,c.key,after?'AFTER':'BEFORE');
-                        };
+                        bindRowDrag(article,c.key);
                         grip.onkeydown=event=>{
                             if(!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key))return;
                             event.preventDefault();const delta=event.key==='ArrowUp'?-1:1;
@@ -159,9 +147,8 @@
                 const chatButton=element('button','',rail);chatButton.className='collaboration-row-button';chatButton.type='button';chatButton.dataset.conversationCount=String(detail?.messageCount||0);chatButton.dataset.assignedToMe=String(!closed&&(c.assignedToMe??(c.key.type==='REVIEW'&&(detail?.assigneeEmail||'').split(',').some(email=>email.trim().toLowerCase()===root.dataset.user.toLowerCase()))));chatButton.dataset.unreadMessageCount=String(detail?.unreadMessageCount||0);chatButton.setAttribute('aria-label','Open conversation');
                 const chat=element('img','',chatButton);chat.src=window.NextAiIcons?.source(chatButton.dataset.assignedToMe==='true'?'collaboration-assigned-red':'collaboration-blue')||'/images/platform/optimized32/collaboration-default.png?v=20261109-icons32-1';chat.dataset.collaborationIcon='';chat.alt=chatButton.dataset.assignedToMe==='true'?'Assigned to you':'Conversation';chat.className='platform-icon';
                 const copy=element('div','',layout);copy.className='collaboration-record-copy';
-                if(ranked){const handle=element('button','⠿',copy);handle.type='button';handle.draggable=true;handle.className='personal-priority-handle personal-subject-handle';handle.dataset.focusKey='subject-priority';handle.setAttribute('aria-label','Move priority for '+c.title);
-                    handle.onkeydown=article.querySelector('.personal-priority-handle')?.onkeydown;}
-                element('strong',subjectTitle(detail,c),copy);element('small',c.context,copy);
+                const subjectOpen=element('button',subjectTitle(detail,c),copy);subjectOpen.type='button';subjectOpen.className='personal-subject-open';subjectOpen.dataset.focusKey='subject-open';
+                element('small',c.context,copy);
                 const heading=element('td','',article);heading.className='collaboration-topic';
 
                 const open=element('button',(detail?.messageCount||0)+' messages',heading);open.title=c.title;open.type='button';open.className='collaboration-open-thread';open.dataset.focusKey='open';open.dataset.open='';
@@ -174,9 +161,12 @@
                     }else if(c.parent)openNativeTask(c,open);
                 };
 
-                const peopleCell=element('td','',article);
-                const people=element('div','',peopleCell);people.className='collaboration-participants';
-                initials(people,detail?.participants||'','People',true);
+                subjectOpen.onclick=()=>open.click();
+
+                const peopleCell=element('td','',article),loop=page.loopByCard?.[c.key.type+c.key.id];
+                const people=element(loop?.editable?'button':'div','',peopleCell);people.className='collaboration-participants personal-people-trigger';
+                if(loop?.editable){people.type='button';people.dataset.watchReview='';people.dataset.focusKey='people';people.dataset.reviewId=detail.id;people.dataset.accountId=c.account;people.setAttribute('aria-haspopup','dialog');people.setAttribute('aria-expanded','false');}
+                personChips(people,loop?loop.people:(page.peopleByCard?.[c.key.type+c.key.id]||[]).filter(p=>p.participant),'People in the loop',loop?'':detail?.participants||'');
                 const date=value=>value?new Date(value).toLocaleDateString():'—';
                 element('time',date(detail?.createdAt),element('td','',article));
                 const activity=scope==='CLOSED'?page.dates?.[c.key.type+c.key.id]:detail?.updatedAt;
@@ -191,7 +181,7 @@
                     const editable=(page.editableAccounts||[]).includes(c.account);
                     article.dataset.reviewId=detail.id;article.dataset.status=detail.status;article.dataset.dueAt=detail.dueAt||'';
                     const assignment=element('button','',assignedCell);assignment.type='button';assignment.className='assignment-trigger';assignment.disabled=!editable||detail.messageCount===detail.privateNoteCount;
-                    initials(assignment,detail.assigneeName||'','Assigned to',false);element('span','⌄',assignment);assignment.dataset.focusKey='assignees';
+                    personChips(assignment,(page.peopleByCard?.[c.key.type+c.key.id]||[]).filter(p=>p.assigned),'Assigned to',detail.assigneeName||'');assignment.dataset.focusKey='assignees';
                     Object.assign(assignment.dataset,{assignReview:'',reviewId:detail.id,accountId:c.account,assignedEmails:detail.assigneeEmail||'',
                         assignmentUrl:'/app/collaboration/personal/reviews/'+detail.id+'/assignees'});
                     const due=element('button','',dueCell);due.type='button';due.className='task-due-button';due.disabled=closed||!editable;
@@ -205,8 +195,23 @@
                 const actionCell=element('td','',article);
                 const actions=element('div','',actionCell);actions.dataset.contextMenu='';actions.dataset.title=c.title;
                 chatButton.onclick=()=>open.click();
-                const action=element('button',closed?'Reopen':'Close',actions);
-                if(!closed)action.dataset.actionImage='/images/platform/optimized32/collaboration-complete.png?v=20261109-icons32-1';
+                if(c.key.type==='REVIEW'&&(page.deletableReviews||[]).includes(c.key.id)){
+                    const remove=element('button','Delete task',actions);remove.type='button';remove.dataset.actionIcon='action:trash';remove.dataset.actionDescription='Delete this task';
+                    remove.onclick=async()=>{
+                        if(busy||!window.NextAiConfirm)return;busy=true;
+                        try{
+                            const accepted=await window.NextAiConfirm({title:'Delete task?',message:'Delete this conversation and your messages? This cannot be undone. Tasks with another person’s contribution cannot be deleted.',accept:'Delete',danger:true});
+                            if(!accepted)return;remove.disabled=true;
+                            const body=new FormData(document.querySelector('#personal-form'));
+                            const response=await fetch('/app/collaboration/personal/reviews/'+encodeURIComponent(c.key.id)+'/delete',{method:'POST',body,headers:{Accept:'application/json'}});
+                            if(!response.ok){const result=await response.json().catch(()=>({}));throw Error(result.error||'The task could not be deleted. It may have new contributions.');}
+                            try{await load();status.textContent='Task deleted.';}catch{status.textContent='Task deleted. The list could not refresh; refresh the page to update it.';}
+                        }catch(error){status.textContent=error.message;}
+                        finally{busy=false;remove.disabled=false;if(refreshQueued)refreshVisibleQueue();}
+                    };
+                }
+                const action=element('button',closed?'Reopen task':'Close task',actions);
+                action.dataset.actionIcon=closed?'action:undo':'action:conversationDone';action.dataset.actionDescription=closed?'Reopen this task':'Close this task';
                 action.onclick=async()=>{
                     if(busy) return;
                     if(closed&&!window.NextAiConfirm)return;
@@ -238,6 +243,7 @@
             status.textContent=filtered.length+' '+noun+(filtered.length===1?'':'s')+' across '+accountName+' · Showing '+table.querySelectorAll('tr[data-card-id]').length;
         }
         window.NextAiTableWidget?.refresh();
+        paintReorderHighlights();
         if(focusedGroup&&document.activeElement===document.body)restoreGroup(focusedGroup,false);
     }
     function subjectTitle(detail,card){
@@ -291,10 +297,115 @@
         return next!==a;
     }
     function sameKey(a,b){return a?.type===b?.type&&a?.id===b?.id;}
-    function clearInsertion(){root.querySelectorAll('.personal-drop-before,.personal-drop-after,.personal-drop-unchanged').forEach(r=>r.classList.remove('personal-drop-before','personal-drop-after','personal-drop-unchanged'));}
+    function bindRowDrag(article,key){
+        // Arbitrate click versus drag ourselves: native button/image dragging is inconsistent.
+        article.draggable=false;article.addEventListener('dragstart',event=>event.preventDefault());
+        article.addEventListener('pointerdown',event=>{
+            if(busy||scope!=='ASSIGNED'||pointerDrag||event.button!==0||event.isPrimary===false||event.pointerType==='touch')return;
+            const control=event.target.closest('a,button,input,select,textarea,summary,[contenteditable],[role=button],[role=checkbox]');
+            if(control&&!control.matches('.personal-subject-open,.personal-priority-handle'))return;
+            if(event.target.closest('[popover],dialog,details[open]'))return;
+            pointerDrag={article,key,id:event.pointerId,x:event.clientX,y:event.clientY,moved:false,target:null};
+        },true);
+    }
+    function createDragPreview(gesture){
+        const source=gesture.article,rect=source.getBoundingClientRect(),copy=source.cloneNode(true);
+        const originals=[source,...source.querySelectorAll('*')],copies=[copy,...copy.querySelectorAll('*')];
+        const styles=['display','box-sizing','position','top','right','bottom','left','width','height','min-width','max-width','min-height','max-height','padding','margin','color','background-color','background-image','background-size','background-position','background-repeat','font-family','font-size','font-weight','font-style','line-height','letter-spacing','text-align','text-transform','white-space','vertical-align','border','border-radius','box-shadow','gap','flex','flex-direction','align-items','justify-content','overflow','object-fit','opacity'];
+        originals.forEach((original,index)=>{
+            const node=copies[index],computed=getComputedStyle(original);
+            for(const attribute of [...node.attributes])if(!['src','srcset','alt','viewBox','d','fill','stroke','width','height'].includes(attribute.name))node.removeAttribute(attribute.name);
+            for(const name of styles)node.style.setProperty(name,computed.getPropertyValue(name));
+            node.style.animation='none';node.style.transition='none';
+            if(['sticky','fixed'].includes(computed.position)){node.style.position='static';node.style.top='auto';node.style.left='auto';}
+            if(original.tagName==='TD'){node.style.width=original.getBoundingClientRect().width+'px';node.style.boxSizing='border-box';}
+            if(node.matches('button,input,select,textarea'))node.disabled=true;
+            if(node.matches('script,iframe,object,embed,style,link'))node.remove();
+        });
+        copy.style.opacity='1';copy.style.height=rect.height+'px';
+        const table=document.createElement('table');table.style.cssText='border-collapse:collapse;table-layout:fixed;margin:0;';table.style.width=rect.width+'px';
+        const body=document.createElement('tbody');body.append(copy);table.append(body);dragPreviewContent.replaceChildren(table);
+        gesture.previewOffsetX=gesture.x-rect.left;gesture.previewOffsetY=gesture.y-rect.top;dragPreview.hidden=false;
+    }
+    function positionDragPreview(gesture){dragPreview.style.transform='translate('+(gesture.xNow-gesture.previewOffsetX)+'px,'+(gesture.yNow-gesture.previewOffsetY)+'px)';}
+    function locatePointerDrop(event){
+        clearInsertion();if(!pointerDrag?.moved)return;
+        const article=document.elementFromPoint(event.clientX,event.clientY)?.closest('tr[data-card-id]');
+        pointerDrag.target=null;
+        if(!article||!root.contains(article)||article===pointerDrag.article)return;
+        const key=page.rows.find(row=>row.card.key.type+row.card.key.id===article.dataset.cardId)?.card.key;
+        if(!key)return;const rect=article.getBoundingClientRect(),after=event.clientY>rect.top+rect.height/2;
+        if(!changesOrder(pointerDrag.key,key,after))return;
+        pointerDrag.target={key,after};article.classList.add(after?'personal-drop-after':'personal-drop-before');
+    }
+    function scrollPointerDrag(){
+        const gesture=pointerDrag;if(!gesture?.moved)return;gesture.frame=0;
+        let host=gesture.article.parentElement;
+        while(host&&!(host.scrollHeight>host.clientHeight&&/auto|scroll/.test(getComputedStyle(host).overflowY)))host=host.parentElement;
+        host=host||document.scrollingElement;if(!host)return;
+        const rect=host===document.scrollingElement?{top:0,bottom:innerHeight}:host.getBoundingClientRect();
+        const step=gesture.yNow<rect.top+28?-10:gesture.yNow>rect.bottom-28?10:0;
+        if(!step)return;const before=host.scrollTop;host.scrollTop+=step;
+        if(host.scrollTop!==before){locatePointerDrop({clientX:gesture.xNow,clientY:gesture.yNow});gesture.frame=requestAnimationFrame(scrollPointerDrag);}
+    }
+    document.addEventListener('pointermove',event=>{
+        const gesture=pointerDrag;if(!gesture||event.pointerId!==gesture.id)return;
+        if(!gesture.moved){
+            if(Math.hypot(event.clientX-gesture.x,event.clientY-gesture.y)<6)return;
+            gesture.moved=true;dragged=gesture.key;createDragPreview(gesture);gesture.article.setPointerCapture?.(gesture.id);
+            gesture.article.classList.add('personal-dragging');root.classList.add('personal-row-moving');window.getSelection()?.removeAllRanges();
+        }
+        event.preventDefault();gesture.xNow=event.clientX;gesture.yNow=event.clientY;positionDragPreview(gesture);locatePointerDrop(event);if(!gesture.frame)scrollPointerDrag();
+    },{passive:false});
+    function finishPointerDrag(event,cancelled=false){
+        const gesture=pointerDrag;if(!gesture||event.pointerId!==gesture.id)return;
+        if(gesture.moved&&!cancelled)locatePointerDrop(event);
+        const target=gesture.target;dragPreview.hidden=true;dragPreviewContent.replaceChildren();if(gesture.frame)cancelAnimationFrame(gesture.frame);pointerDrag=null;dragged=null;clearInsertion();
+        gesture.article.classList.remove('personal-dragging');root.classList.remove('personal-row-moving');
+        if(gesture.article.hasPointerCapture?.(gesture.id))gesture.article.releasePointerCapture(gesture.id);
+        if(gesture.moved){
+            // Consume this gesture's synthetic click only; the next ordinary click works normally.
+            const suppress=click=>{click.preventDefault();click.stopImmediatePropagation();};
+            document.addEventListener('click',suppress,{capture:true,once:true});setTimeout(()=>document.removeEventListener('click',suppress,true),0);
+            event.preventDefault();
+            if(!cancelled&&target)reorder(gesture.key,target.key,target.after?'AFTER':'BEFORE');
+        }
+        if(refreshQueued&&!busy)setTimeout(refreshVisibleQueue,0);
+    }
+    document.addEventListener('pointerup',event=>finishPointerDrag(event));
+    document.addEventListener('pointercancel',event=>finishPointerDrag(event,true));
+    document.addEventListener('lostpointercapture',event=>finishPointerDrag(event,true));
+    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&pointerDrag){event.preventDefault();finishPointerDrag({pointerId:pointerDrag.id,preventDefault(){}},true);}});
+    window.addEventListener('blur',()=>{if(pointerDrag)finishPointerDrag({pointerId:pointerDrag.id,preventDefault(){}},true);});
+    function clearInsertion(){root.querySelectorAll('.personal-drop-before,.personal-drop-after').forEach(r=>r.classList.remove('personal-drop-before','personal-drop-after'));}
+    function paintReorderHighlights(){
+        const now=Date.now();
+        root.querySelectorAll('tr[data-card-id]').forEach(row=>{
+            const expiry=reorderHighlights.get(row.dataset.cardId),remaining=(expiry||0)-now;
+            if(remaining>0){
+                if(!row.classList.contains('personal-priority-saved')){
+                    for(const cell of row.cells)cell.style.setProperty('--priority-original-background',getComputedStyle(cell).backgroundColor);
+                    row.style.setProperty('--priority-highlight-duration',remaining+'ms');row.classList.add('personal-priority-saved');
+                }
+            }else{row.classList.remove('personal-priority-saved');row.style.removeProperty('--priority-highlight-duration');for(const cell of row.cells)cell.style.removeProperty('--priority-original-background');}
+        });
+        for(const [id,expiry] of reorderHighlights)if(expiry<=now)reorderHighlights.delete(id);
+    }
+    function scheduleReorderHighlightCleanup(){
+        clearTimeout(reorderHighlightTimer);if(!reorderHighlights.size)return;
+        const remaining=Math.max(1,Math.min(...reorderHighlights.values())-Date.now());
+        reorderHighlightTimer=setTimeout(()=>{paintReorderHighlights();scheduleReorderHighlightCleanup();},remaining);
+    }
+    function confirmReorderHighlight(from,target){
+        const expiry=Date.now()+1000;
+        for(const key of [from,target]){const id=key.type+key.id;reorderHighlights.set(id,expiry);
+            const row=document.getElementById(id);if(row?.classList.contains('personal-priority-saved')){row.classList.remove('personal-priority-saved');if(row.cells[0])getComputedStyle(row.cells[0]).animationName;}
+        }
+        paintReorderHighlights();scheduleReorderHighlightCleanup();
+    }
     async function reorder(from,target,placement){
         if(busy||scope!=='ASSIGNED')return;
-        busy=true;
+        busy=true;let acknowledged=false;
         try{
             const data=new URLSearchParams(new FormData(document.querySelector('#personal-form')));
             Object.entries({type:from.type,id:from.id,targetType:target.type,target:target.id,revision:page.revision,placement}).forEach(([k,v])=>data.set(k,v));
@@ -304,14 +415,15 @@
                 status.textContent=response.status===409?'Your order changed. Review the refreshed priorities and try again.':'Your priority could not be saved.';
                 return;
             }
-            await load();
-            revealPriority(from);
+            acknowledged=true;const refreshed=await load();
+            if(refreshed===false){status.textContent='Priority saved. The current list is refreshing.';return;}
+            revealPriority(from);revealPriority(target);confirmReorderHighlight(from,target);
             const row=document.getElementById(from.type+from.id),grip=row?.querySelector('[data-focus-key=priority]');
             if(grip){grip.focus({preventScroll:true});grip.scrollIntoView({block:'nearest'});}
             status.textContent='Priority saved.';
         }catch{
             try{await load();}catch{}
-            status.textContent='The saved order could not be confirmed. Refresh and try again.';
+            status.textContent=acknowledged?'Priority saved; the list could not refresh. Refresh to see the saved order.':'The saved order could not be confirmed. Refresh and try again.';
         }finally{busy=false;dragged=null;clearInsertion();if(refreshQueued)refreshVisibleQueue();}
     }
     function revealPriority(key){
@@ -347,6 +459,40 @@
         }
         root.querySelectorAll('[data-collaboration-account]').forEach(b=>b.classList.toggle('selected',b===button));
     }
+    function personChips(parent,people,label,fallback=''){
+        parent.replaceChildren();const values=people?.length?people:fallback.split(',').map(name=>({displayName:name.trim()})).filter(p=>p.displayName);
+        const stack=element('span','',parent);stack.className='personal-person-chips';
+        for(const person of values.slice(0,3)){
+            const name=person.displayName||person.name||'Team member',chip=element('span',name.split(/\s+/).map(p=>p[0]).slice(0,2).join('').toUpperCase(),stack);
+            chip.className='personal-person-chip';chip.title=name;chip.setAttribute('role','img');chip.setAttribute('aria-label',name);
+            if(person.photoUrl){const img=document.createElement('img');img.src=person.photoUrl;img.alt='';img.onload=()=>chip.replaceChildren(img);}
+        }
+        if(values.length>3){const more=element('span','+'+(values.length-3),stack);more.className='personal-person-chip';more.title=values.slice(3).map(p=>p.displayName||p.name).join(', ');}
+        if(!values.length)element('span','—',stack);
+        parent.setAttribute('aria-label',label+': '+(values.map(p=>p.displayName||p.name).join(', ')||'None'));
+        if(parent.tagName==='BUTTON'){const arrow=element('span','⌄',parent);arrow.setAttribute('aria-hidden','true');arrow.className='personal-people-chevron';}
+    }
+    function updateLoopMembers(event){
+        const change=event.detail;if(!page||!change?.reviewId)return;const row=page.rows.find(r=>r.card.key.type==='REVIEW'&&r.card.key.id===change.reviewId);if(!row)return;
+        const key='REVIEW'+change.reviewId,previous=page.loopByCard?.[key];if(!previous)return;
+        page.loopByCard[key]={...previous,people:change.people,revision:change.revision,managed:change.managed};
+        const merged=new Map((page.peopleByCard?.[key]||[]).filter(p=>p.assigned).map(p=>[p.id,{...p,participant:false}]));
+        for(const person of change.people)merged.set(person.id,{...person,assigned:merged.has(person.id),participant:true});page.peopleByCard[key]=[...merged.values()];
+        const button=[...root.querySelectorAll('[data-watch-review]')].find(n=>n.dataset.reviewId===change.reviewId);if(button)personChips(button,change.people,'People in the loop');
+        if(filterControl.open)presentPeopleFilters();
+    }
+    function updateAssignedMembers(event){
+        const {review,selectedPeople}=event.detail||{};if(!page||!review)return;const row=page.rows.find(r=>r.card.key.type==='REVIEW'&&r.card.key.id===review.id);if(!row)return;
+        page.reviews[review.id]=review;const key='REVIEW'+review.id,selected=new Set(selectedPeople.map(p=>p.id)),merged=new Map((page.peopleByCard?.[key]||[]).map(p=>[p.id,{...p,assigned:selected.has(p.id)}]));
+        for(const person of selectedPeople)merged.set(person.id,{...merged.get(person.id),...person,assigned:true,participant:merged.get(person.id)?.participant||false});page.peopleByCard[key]=[...merged.values()];
+        row.card.assignedToMe=(review.assigneeEmail||'').split(',').some(email=>email.trim().toLowerCase()===root.dataset.user.toLowerCase());
+        const button=[...root.querySelectorAll('[data-assign-review]')].find(n=>n.dataset.reviewId===review.id);if(button){button.dataset.assignedEmails=review.assigneeEmail||'';personChips(button,selectedPeople,'Assigned to');}
+        const tr=document.getElementById(key),badge=tr?.querySelector('.collaboration-row-button');if(badge){badge.dataset.conversationCount=String(review.messageCount);badge.dataset.assignedToMe=String(row.card.assignedToMe&&review.status==='ACTIVE');window.prepareRecordCollaboration?.(badge);}
+        const messages=tr?.querySelector('.collaboration-open-thread');if(messages)messages.textContent=review.messageCount+' messages';
+        if(filterControl.open)presentPeopleFilters();
+    }
+    window.addEventListener('collaboration-loop-updated',updateLoopMembers);
+    window.addEventListener('collaboration-assignment-updated',updateAssignedMembers);
     function initials(parent,value,label,focusable){
         const names=value.split(',').map(n=>n.trim()).filter(Boolean);
         const stack=element('span','',parent);stack.className='participant-stack';
@@ -373,7 +519,7 @@
         const res=await fetch('/app/collaboration/personal/data?'+new URLSearchParams({q:search.value,scope}));
         if(!res.ok) throw Error();
         const result=await res.json();if(current!==generation)return false;
-        if(background&&(busy||dragged||document.hidden||document.querySelector('dialog[open]'))){refreshQueued=true;return false;}
+        if(background&&(busy||dragged||pointerDrag||document.hidden||document.querySelector('dialog[open],#collaboration-assignment-choices:popover-open'))){refreshQueued=true;return false;}
         page=result;
         render();
     }
@@ -468,13 +614,14 @@
     let refreshPending=false,refreshQueued=false;
     function refreshVisibleQueue(event){
         if(refreshPending){if(event?.type==='personal-collaboration-updated')refreshQueued=true;return;}
-        if(document.hidden||busy||dragged||document.querySelector('dialog[open]')){refreshQueued=true;return;}
+        if(document.hidden||busy||dragged||pointerDrag||document.querySelector('dialog[open],#collaboration-assignment-choices:popover-open')){refreshQueued=true;return;}
         refreshPending=true;refreshQueued=false;
         const anchor=viewport.capture();
         load(true).then(applied=>{if(applied!==false)viewport.restore(anchor);}).catch(()=>{/* Keep the current usable list on a transient refresh failure. */})
-            .finally(()=>{refreshPending=false;if(refreshQueued&&!document.hidden&&!busy&&!dragged&&!document.querySelector('dialog[open]'))refreshVisibleQueue();});
+            .finally(()=>{refreshPending=false;if(refreshQueued&&!document.hidden&&!busy&&!dragged&&!pointerDrag&&!document.querySelector('dialog[open],#collaboration-assignment-choices:popover-open'))refreshVisibleQueue();});
     }
     window.addEventListener('personal-collaboration-updated',refreshVisibleQueue);
+    window.addEventListener('collaboration-people-closed',()=>refreshVisibleQueue());
     window.addEventListener('focus',refreshVisibleQueue);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshVisibleQueue();});
     window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleQueue();});

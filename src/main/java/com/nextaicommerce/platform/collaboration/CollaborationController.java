@@ -72,11 +72,11 @@ public class CollaborationController {
             @RequestParam(defaultValue="TEAM_CHAT") String messageType,@RequestParam(required=false) String contextSnapshot,
             @RequestParam(required=false) String parentUrl,@RequestParam(required=false) UUID assignedTo,@RequestParam(required=false) Set<UUID> people,
             @RequestParam(required=false) String dueDate,@RequestParam(defaultValue="America/Los_Angeles") String timeZone,@RequestParam(defaultValue="/app/collaboration") String returnTo,
-            @RequestParam(name="attachments",required=false) List<MultipartFile> attachments,
+            @RequestParam(name="attachments",required=false) List<MultipartFile> attachments,@RequestParam(required=false) UUID requestId,
             HttpSession session,Authentication authentication,RedirectAttributes redirect){
         UUID tenantId=tenant(session);
         try{
-            createConversation(subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,message,messageType,contextSnapshot,parentUrl,assignedTo,people,dueDate,timeZone,attachments,tenantId,authentication.getName());
+            createConversation(subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,message,messageType,contextSnapshot,parentUrl,assignedTo,people,dueDate,timeZone,attachments,tenantId,authentication.getName(),requestId);
             redirect.addFlashAttribute("collaborationSuccess","PRIVATE_NOTE".equals(normalizeMessageType(messageType))?"Private note saved.":"Conversation started.");
         }catch(IllegalArgumentException ex){redirect.addFlashAttribute("collaborationError",ex.getMessage());}
         catch(Exception ex){redirect.addFlashAttribute("collaborationError","The message could not be saved. Nothing was lost; please try again.");}
@@ -90,11 +90,11 @@ public class CollaborationController {
             @RequestParam(defaultValue="TEAM_CHAT") String messageType,@RequestParam(required=false) String contextSnapshot,
             @RequestParam(required=false) String parentUrl,@RequestParam(required=false) UUID assignedTo,@RequestParam(required=false) Set<UUID> people,
             @RequestParam(required=false) String dueDate,@RequestParam(defaultValue="America/Los_Angeles") String timeZone,@RequestParam(defaultValue="/app/collaboration") String returnTo,
-            @RequestParam(name="attachments",required=false) List<MultipartFile> attachments,
+            @RequestParam(name="attachments",required=false) List<MultipartFile> attachments,@RequestParam(required=false) UUID requestId,
             HttpSession session,Authentication authentication){
         UUID tenantId=tenant(session);
         try{
-            var posted=createConversation(subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,message,messageType,contextSnapshot,parentUrl,assignedTo,people,dueDate,timeZone,attachments,tenantId,authentication.getName());
+            var posted=createConversation(subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,message,messageType,contextSnapshot,parentUrl,assignedTo,people,dueDate,timeZone,attachments,tenantId,authentication.getName(),requestId);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("reviewId",posted.reviewId()));
         }catch(IllegalArgumentException ex){return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(Map.of("error",ex.getMessage()));}
         catch(org.springframework.web.server.ResponseStatusException|org.springframework.security.access.AccessDeniedException ex){throw ex;}
@@ -103,14 +103,17 @@ public class CollaborationController {
 
     private CollaborationRepository.PostedMessage createConversation(String subjectType,String subjectKey,String subjectLabel,
             String marketplace,String actionKind,String title,String message,String messageType,String contextSnapshot,String parentUrl,
-            UUID assignedTo,Set<UUID> people,String dueDate,String timeZone,List<MultipartFile> attachments,UUID tenantId,String actor){
+            UUID assignedTo,Set<UUID> people,String dueDate,String timeZone,List<MultipartFile> attachments,UUID tenantId,String actor,UUID requestId){
             if(subjectType.isBlank()||subjectKey.isBlank()||subjectLabel.isBlank())throw new IllegalArgumentException("Choose the record for this conversation.");
             var files=attachments(attachments);if((message==null||message.isBlank())&&files.isEmpty())throw new IllegalArgumentException("Write a message or attach a file.");
             String type=normalizeMessageType(messageType),safeTitle=title==null||title.isBlank()?"Conversation about "+subjectLabel:title;
             String safeMessage=message==null||message.isBlank()?"Shared an attachment.":clean(message,4000);
             LocalDate date=parseDate(dueDate,timeZone);
-            var posted=repository.createInitialConversation(tenantId,clean(subjectType,40),clean(subjectKey,240),clean(subjectLabel,300),blankToNull(marketplace),
-                clean(actionKind,50),clean(safeTitle,240),safeMessage,type,snapshot(contextSnapshot),safeParentUrl(parentUrl),
+            String safeSnapshot=snapshot(contextSnapshot);
+            var posted=requestId==null?repository.createInitialConversation(tenantId,clean(subjectType,40),clean(subjectKey,240),clean(subjectLabel,300),blankToNull(marketplace),
+                clean(actionKind,50),clean(safeTitle,240),safeMessage,type,safeSnapshot,safeParentUrl(parentUrl),
+                actor,people!=null?people:assignedTo==null?Set.of():Set.of(assignedTo),date,timeZone,files) : repository.createInitialConversationOnce(requestId,tenantId,clean(subjectType,40),clean(subjectKey,240),clean(subjectLabel,300),blankToNull(marketplace),
+                clean(actionKind,50),clean(safeTitle,240),safeMessage,type,safeSnapshot,safeParentUrl(parentUrl),
                 actor,people!=null?people:assignedTo==null?Set.of():Set.of(assignedTo),date,timeZone,files);
             if("TEAM_CHAT".equals(type))mentions.queue(tenantId,posted,safeMessage,actor);
             return posted;
@@ -160,9 +163,9 @@ public class CollaborationController {
 
     @PostMapping("/app/collaboration/reviews/{reviewId}/assignees") @ResponseBody
     ResponseEntity<CollaborationRepository.Review> assignees(@PathVariable UUID reviewId,
-            @RequestParam(required=false) Set<UUID> people,HttpSession session,Authentication authentication){
+            @RequestParam(required=false) Set<UUID> people,@RequestParam(required=false) java.time.Instant expectedUpdatedAt,HttpSession session,Authentication authentication){
         UUID tenantId=tenant(session);
-        mentions.assign(tenantId,reviewId,authentication.getName(),people==null?Set.of():people);
+        mentions.assign(tenantId,reviewId,authentication.getName(),people==null?Set.of():people,expectedUpdatedAt);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(repository.review(tenantId,reviewId,authentication.getName()));
     }
 
@@ -279,7 +282,7 @@ public class CollaborationController {
     }
     private String snapshot(String value){
         if(value==null||value.isBlank())return "{}";if(value.length()>16_000)throw new IllegalArgumentException("The record snapshot is too large.");
-        try{var node=json.readTree(value);if(node==null||!node.isObject())throw new IllegalArgumentException("The record snapshot is invalid.");return json.writeValueAsString(node);}
+        try{var node=json.readTree(value);if(node==null||!node.isObject())throw new IllegalArgumentException("The record snapshot is invalid.");((tools.jackson.databind.node.ObjectNode)node).remove("_createRequestId");((tools.jackson.databind.node.ObjectNode)node).remove("_createRequestHash");((tools.jackson.databind.node.ObjectNode)node).remove("_createMessageId");return json.writeValueAsString(node);}
         catch(IllegalArgumentException ex){throw ex;}catch(Exception ex){throw new IllegalArgumentException("The record snapshot is invalid.");}
     }
     private static UUID tenant(HttpSession session){Object selected=session.getAttribute(AccountSelectionController.TENANT_ID);if(selected instanceof UUID tenantId)return tenantId;throw new IllegalArgumentException("Choose an account first.");}

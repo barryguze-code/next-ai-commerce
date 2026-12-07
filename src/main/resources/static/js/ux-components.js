@@ -8,6 +8,55 @@
   // Honour domain cancellation guards (including confirmation promises).
   if(dialog.dispatchEvent(new Event('cancel',{cancelable:true})))dialog.close();
  }
+// Explicit state adapters own dismissal eligibility; never infer that every dialog is safe.
+ const dismissals=new Map();let suppressedClick=null;
+ function registerDismissal(surface,options){
+  if(!surface||typeof options?.canDismiss!=='function'||typeof options?.close!=='function')throw new TypeError('Dismissal requires actual clean/pending state and a close action.');
+  dismissals.delete(surface);dismissals.set(surface,options);return()=>dismissals.delete(surface);
+ }
+ function includesTarget(surface,target){
+  if(surface.contains(target)&&target!==surface)return true;
+  const seen=new Set(),queue=[surface];
+  while(queue.length){const owner=queue.shift();if(seen.has(owner))continue;seen.add(owner);
+   for(const control of owner.querySelectorAll('[aria-controls]'))for(const id of control.getAttribute('aria-controls').split(/\s+/)){
+    const popup=document.getElementById(id);if(!popup||seen.has(popup))continue;if(popup.contains(target))return true;queue.push(popup);
+   }
+  }return false;
+ }
+ function opened(surface,options){
+  if(options.isOpen)return options.isOpen();
+  if(surface.matches('dialog,details'))return surface.open;
+  return surface.matches(':popover-open');
+ }
+ document.addEventListener('pointerdown',event=>{
+  if(event.button!==0)return;
+  // Last registered/topmost surface handles this pointer, not every underlying layer.
+  for(const [surface,options] of [...dismissals].reverse()){
+   if(!surface.isConnected){dismissals.delete(surface);continue;}
+   if(!opened(surface,options))continue;
+   if(includesTarget(surface,event.target)||options.containsTarget?.(event.target))return;
+   if(event.target===surface){const r=surface.getBoundingClientRect();if(event.clientX>=r.left&&event.clientX<=r.right&&event.clientY>=r.top&&event.clientY<=r.bottom)return;}
+   suppressedClick=event.target.closest('button,a,input,summary,[role=button]')||event.target;
+   event.preventDefault();event.stopImmediatePropagation();
+   if(options.canDismiss()){
+    const opener=typeof options.opener==='function'?options.opener():options.opener;
+    options.close();if(opener?.isConnected)opener.focus({preventScroll:true});
+   }
+   return;
+  }
+ },true);
+ document.addEventListener('click',event=>{
+  if(!suppressedClick)return;const target=suppressedClick;suppressedClick=null;
+  if(target===event.target||target.contains?.(event.target)){event.preventDefault();event.stopImmediatePropagation();}
+ },true);
+ document.addEventListener('pointerup',()=>setTimeout(()=>{suppressedClick=null;},0),true);
+ function fieldState(surface){return JSON.stringify([...surface.querySelectorAll('input,select,textarea,[contenteditable=true]')]
+  .filter(field=>!field.matches('input[type=hidden],input[type=button],input[type=submit],input[type=reset],input[type=search]'))
+  .map(field=>field.matches('[contenteditable=true]')?field.textContent:field.type==='file'?[...field.files].map(f=>[f.name,f.size,f.lastModified]):field.matches('select[multiple]')?[...field.selectedOptions].map(o=>o.value):['checkbox','radio'].includes(field.type)?field.checked:field.value));}
+ function trackClean(dialog,options={}){
+  const baseline=fieldState(dialog);
+  return registerDismissal(dialog,{...options,canDismiss:()=>fieldState(dialog)===baseline&&(options.canDismiss?.()??true),close:options.close||(()=>dismiss(dialog))});
+ }
 function installDialogDrag(dialog,handle){
 if(dialog.matches('[data-dialog-drag=off],.drawer,.slide-panel,.inventory-drawer')||/drawer|slide|fullscreen/.test(dialog.className))return;
 dialog.classList.add('ux-dialog-draggable');
@@ -78,6 +127,6 @@ dragCleanups.set(dialog,()=>{reset();openObserver.disconnect();window.removeEven
   installDialogDrag(dialog,header);
  }
  function scan(root=document){if(root.matches?.('dialog'))enhance(root);root.querySelectorAll?.('dialog').forEach(enhance);}
- window.NextAiDialogs={enhance:scan,close:dismiss};scan();
+ window.NextAiDialogs={enhance:scan,close:dismiss,registerDismissal,trackClean};window.dispatchEvent(new Event('nextai-dialogs-ready'));scan();
  new MutationObserver(records=>{for(const [dialog,cleanup] of dragCleanups){if(!dialog.isConnected){cleanup();dragCleanups.delete(dialog);}}for(const r of records){if(r.type==='attributes')enhance(r.target);else for(const n of r.addedNodes)if(n.nodeType===1)scan(n.closest('dialog')||n);}}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});
 })();

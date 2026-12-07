@@ -16,7 +16,12 @@ class PersonalCollaborationController {
     private final PersonalCollaborationActions actions;
     private final CollaborationRepository reviews;
     private final com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts;
-    PersonalCollaborationController(PersonalCollaborationQueue queue, PersonalCollaborationActions actions, CollaborationRepository reviews,com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts){this.queue=queue;this.actions=actions;this.reviews=reviews;this.accounts=accounts;}
+    private final CollaborationDeletion deletion;
+    private final CollaborationWatchers watchers;
+    PersonalCollaborationController(PersonalCollaborationQueue queue, PersonalCollaborationActions actions, CollaborationRepository reviews,com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts){this(queue,actions,reviews,accounts,null,null);}
+    PersonalCollaborationController(PersonalCollaborationQueue queue, PersonalCollaborationActions actions, CollaborationRepository reviews,com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts,CollaborationDeletion deletion){this(queue,actions,reviews,accounts,deletion,null);}
+    @org.springframework.beans.factory.annotation.Autowired
+    PersonalCollaborationController(PersonalCollaborationQueue queue, PersonalCollaborationActions actions, CollaborationRepository reviews,com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts,CollaborationDeletion deletion,CollaborationWatchers watchers){this.queue=queue;this.actions=actions;this.reviews=reviews;this.accounts=accounts;this.deletion=deletion;this.watchers=watchers;}
     @GetMapping(value="/app/collaboration",params={"!view","!threadId","!entityType","!subjectType","!subjectKey"})
     String personal(Authentication auth,HttpSession session,Model model){
         PageController.addTenantModel(session,model); PageController.addAccessModel(auth,model);
@@ -30,7 +35,7 @@ class PersonalCollaborationController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(presentation(queue.view(auth.getName(),staff(auth),scope,q),auth));
     }
     record Presentation(java.util.List<PersonalCollaborationQueue.Row> rows,long revision,
-            java.util.Map<UUID,CollaborationRepository.Review> reviews,java.util.Map<UUID,String> pictures,java.util.Map<String,java.util.List<String>> closedGroups,java.util.Map<String,java.time.Instant> dates,java.util.List<CollaborationCompletionWindow> windows,java.util.Set<UUID> editableAccounts,java.util.Map<String,java.util.List<CollaborationPerson>> peopleByCard) {}
+            java.util.Map<UUID,CollaborationRepository.Review> reviews,java.util.Map<UUID,String> pictures,java.util.Map<String,java.util.List<String>> closedGroups,java.util.Map<String,java.time.Instant> dates,java.util.List<CollaborationCompletionWindow> windows,java.util.Set<UUID> editableAccounts,java.util.Map<String,java.util.List<CollaborationPerson>> peopleByCard,java.util.Set<UUID> deletableReviews,java.util.Map<String,CollaborationWatchers.Loop> loopByCard) {}
     private Presentation presentation(PersonalCollaborationQueue.Page page,Authentication auth){
         var details=new java.util.LinkedHashMap<UUID,CollaborationRepository.Review>();
         var pictures=new java.util.HashMap<UUID,String>();
@@ -81,7 +86,25 @@ class PersonalCollaborationController {
         }
         var editable=page.rows().stream().map(r->r.card().account()).filter(java.util.Objects::nonNull).distinct()
             .filter(id->accounts.canOperateAccount(id,auth.getName())).collect(java.util.stream.Collectors.toSet());
-        return new Presentation(page.rows(),page.revision(),details,pictures,buckets,dates,windows,editable,people);
+        var deletable=new java.util.HashSet<UUID>();
+        if(deletion!=null)grouped.forEach((account,items)->{
+            if(accounts.canOperateAccount(account,auth.getName()))deletable.addAll(deletion.eligible(account,auth.getName(),items.stream().map(CollaborationRepository.Review::id).toList()));
+        });
+        var loops=new java.util.HashMap<String,CollaborationWatchers.Loop>();
+        if(watchers!=null)grouped.forEach((account,items)->{
+            var unique=items.stream().map(CollaborationRepository.Review::id).distinct().toList();
+            for(int offset=0;offset<unique.size();offset+=200){
+                var batch=watchers.loops(account,unique.subList(offset,Math.min(offset+200,unique.size())),auth.getName());
+                page.rows().stream().map(PersonalCollaborationQueue.Row::card).filter(c->"REVIEW".equals(c.key().type())&&account.equals(c.account())).forEach(c->{
+                    var loop=batch.get(c.key().id());if(loop==null)return;String key="REVIEW"+c.key().id();loops.put(key,loop);
+                    var merged=new java.util.LinkedHashMap<UUID,CollaborationPerson>();
+                    people.getOrDefault(key,java.util.List.of()).stream().filter(CollaborationPerson::assigned).forEach(p->merged.put(p.id(),new CollaborationPerson(p.id(),p.displayName(),true,false,p.photoUrl())));
+                    loop.people().forEach(p->merged.put(p.id(),new CollaborationPerson(p.id(),p.displayName(),merged.containsKey(p.id()),true,p.photoUrl())));
+                    people.put(key,java.util.List.copyOf(merged.values()));
+                });
+            }
+        });
+        return new Presentation(page.rows(),page.revision(),details,pictures,buckets,dates,windows,editable,people,deletable,loops);
     }
     @GetMapping("/app/collaboration/personal/tasks/{id}/account-logo") @ResponseBody
     ResponseEntity<byte[]> taskLogo(@PathVariable UUID id,Authentication auth){
@@ -131,8 +154,8 @@ class PersonalCollaborationController {
     }
 
     @PostMapping("/app/collaboration/personal/reviews/{id}/assignees") @ResponseBody
-    Object assign(@PathVariable UUID id,@RequestParam(required=false) java.util.Set<UUID> people,Authentication auth){
-        return actions.assign(auth.getName(),staff(auth),id,people==null?java.util.Set.of():people);
+    Object assign(@PathVariable UUID id,@RequestParam(required=false) java.util.Set<UUID> people,@RequestParam(required=false) java.time.Instant expectedUpdatedAt,Authentication auth){
+        return actions.assign(auth.getName(),staff(auth),id,people==null?java.util.Set.of():people,expectedUpdatedAt);
     }
     @PostMapping("/app/collaboration/personal/reviews/{id}/due-date") @ResponseBody
     Object due(@PathVariable UUID id,@RequestParam(required=false) String dueDate,
@@ -141,9 +164,37 @@ class PersonalCollaborationController {
     }
 
     @GetMapping("/app/collaboration/personal/members") @ResponseBody
-    Object members(@RequestParam UUID account,Authentication auth){
+    Object members(@RequestParam UUID account,@RequestParam(required=false) UUID review,Authentication auth){
         if(!accounts.canOperateAccount(account,auth.getName()))throw new org.springframework.security.access.AccessDeniedException("Task creation is unavailable.");
-        return reviews.members(account);
+        if(review!=null){var card=queue.authorized(auth.getName(),staff(auth),new PersonalCollaborationQueue.Key("REVIEW",review));if(!account.equals(card.account()))throw new org.springframework.security.access.AccessDeniedException("Account scope changed.");}
+        return review==null?reviews.members(account):watchers.choices(account,reviews.membersForReview(account,review,auth.getName()));
+    }
+    record AssignmentSelection(java.util.List<CollaborationWatchers.Choice> choices,java.util.Set<UUID> selected,java.time.Instant updatedAt,CollaborationRepository.Review review){}
+    @GetMapping("/app/collaboration/personal/reviews/{id}/assignees") @ResponseBody
+    ResponseEntity<?> assigneeChoices(@PathVariable UUID id,Authentication auth){
+        var card=queue.authorized(auth.getName(),staff(auth),new PersonalCollaborationQueue.Key("REVIEW",id));
+        if(!accounts.canOperateAccount(card.account(),auth.getName()))throw new org.springframework.security.access.AccessDeniedException("Account editing access required.");
+        var review=reviews.review(card.account(),id,auth.getName());if(review==null||review.messageCount()==review.privateNoteCount())throw new org.springframework.security.access.AccessDeniedException("Team conversation required.");
+        var choices=watchers.choices(card.account(),reviews.membersForReview(card.account(),id,auth.getName()));
+        var emails=java.util.Arrays.stream(java.util.Objects.toString(review.assigneeEmail(),"").toLowerCase(java.util.Locale.ROOT).split(",")).map(String::strip).collect(java.util.stream.Collectors.toSet());
+        var selected=choices.stream().filter(m->emails.contains(m.email().toLowerCase(java.util.Locale.ROOT))).map(CollaborationWatchers.Choice::id).collect(java.util.stream.Collectors.toSet());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new AssignmentSelection(choices,selected,review.updatedAt(),review));
+    }
+    @GetMapping("/app/collaboration/personal/reviews/{id}/watchers") @ResponseBody
+    ResponseEntity<?> watcherChoices(@PathVariable UUID id,Authentication auth){
+        var card=queue.authorized(auth.getName(),staff(auth),new PersonalCollaborationQueue.Key("REVIEW",id));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(watchers.selection(card.account(),id,auth.getName()));
+    }
+    @PostMapping("/app/collaboration/personal/reviews/{id}/watchers") @ResponseBody
+    ResponseEntity<?> watchers(@PathVariable UUID id,@RequestParam(required=false) java.util.Set<UUID> people,@RequestParam long revision,Authentication auth){
+        var card=queue.authorized(auth.getName(),staff(auth),new PersonalCollaborationQueue.Key("REVIEW",id));
+        try{return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(watchers.replace(card.account(),id,auth.getName(),people==null?java.util.Set.of():people,revision));}
+        catch(IllegalArgumentException ex){return ResponseEntity.status(409).cacheControl(CacheControl.noStore()).body(java.util.Map.of("error",ex.getMessage()));}
+    }
+    @GetMapping("/app/collaboration/personal/accounts/{account}/members/{member}/picture") @ResponseBody
+    ResponseEntity<byte[]> memberPhoto(@PathVariable UUID account,@PathVariable UUID member,Authentication auth){
+        var picture=watchers.photo(account,member,auth.getName(),staff(auth));if(picture==null)return ResponseEntity.notFound().build();
+        return ResponseEntity.ok().cacheControl(CacheControl.noCache()).contentType(MediaType.parseMediaType(picture.type())).header("X-Content-Type-Options","nosniff").body(picture.bytes());
     }
     @PostMapping("/app/collaboration/personal/create") @ResponseBody
     ResponseEntity<?> create(@RequestParam UUID account,@RequestParam(required=false) UUID store,
@@ -155,6 +206,15 @@ class PersonalCollaborationController {
                 dueDate==null||dueDate.isBlank()?null:java.time.LocalDate.parse(dueDate),timeZone,CollaborationController.attachments(attachments));
             return ResponseEntity.ok(java.util.Map.of("url","/app/collaboration"));
         }catch(IllegalArgumentException ex){return ResponseEntity.badRequest().body(java.util.Map.of("error",ex.getMessage()));}
+    }
+
+    @PostMapping("/app/collaboration/personal/reviews/{id}/delete") @ResponseBody
+    ResponseEntity<?> delete(@PathVariable UUID id,Authentication auth){
+        var card=queue.authorized(auth.getName(),staff(auth),new PersonalCollaborationQueue.Key("REVIEW",id));
+        if(!accounts.canOperateAccount(card.account(),auth.getName()))throw new org.springframework.security.access.AccessDeniedException("Account editing access required.");
+        try{deletion.delete(card.account(),id,auth.getName());return ResponseEntity.noContent().build();}
+        catch(org.springframework.dao.DataIntegrityViolationException ex){return ResponseEntity.status(409).body(java.util.Map.of("error","This conversation has linked work and cannot be deleted."));}
+        catch(IllegalArgumentException ex){return ResponseEntity.status(409).cacheControl(CacheControl.noStore()).body(java.util.Map.of("error",ex.getMessage()));}
     }
 
     @PostMapping("/app/collaboration/personal/state") @ResponseBody

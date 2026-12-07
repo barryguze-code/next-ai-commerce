@@ -41,27 +41,56 @@
   async function members(){if(state?.huddleFinalize)return state.huddleFinalize.people;const url=state?.general?state.generalMembersUrl:api('/members');if(!url)return [];if(!memberRequests.has(url))memberRequests.set(url,fetch(url,{headers:{Accept:'application/json'}}).then(response=>response.ok?response.json():[]).catch(()=>[]));return memberRequests.get(url);}
   function mentionState(field){const before=field.value.slice(0,field.selectionStart??field.value.length),match=before.match(/(^|\s)@([A-Za-z0-9._-]*)$/);return match?{query:match[2].toLowerCase(),start:before.length-match[2].length-1,end:before.length}:null;}
   const composerFor=field=>field.closest('.collaboration-composer,.huddle-composer');
-  function closeMentionMenu(field){const menu=composerFor(field)?.querySelector('.mention-menu');if(menu)menu.hidden=true;}
+  let mentionMenuSerial=0;
+  const mentionMeasure=document.createElement('div');mentionMeasure.inert=true;mentionMeasure.setAttribute('aria-hidden','true');
+  mentionMeasure.style.cssText='position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;';
+  const mentionMeasurement=mentionMeasure.attachShadow({mode:'closed'});document.body.append(mentionMeasure);
+  function closeMentionMenu(field){const menu=composerFor(field)?.querySelector('.mention-menu');if(menu){if(menu.matches(':popover-open'))menu.hidePopover();menu.hidden=true;}field.setAttribute('aria-expanded','false');field.removeAttribute('aria-activedescendant');}
   function positionMentionMenu(field,menu){
     const computed=getComputedStyle(field),mirror=document.createElement('div'),marker=document.createElement('span');
     Object.assign(mirror.style,{position:'fixed',left:'0',top:'0',visibility:'hidden',pointerEvents:'none',boxSizing:'border-box',whiteSpace:'pre-wrap',overflowWrap:'break-word',width:field.offsetWidth+'px',font:computed.font,lineHeight:computed.lineHeight,padding:computed.padding,border:computed.border,letterSpacing:computed.letterSpacing});
-    mirror.textContent=field.value.slice(0,field.selectionStart??field.value.length);marker.textContent='\u200b';mirror.append(marker);document.body.append(mirror);
-    const composer=composerFor(field),fieldRect=field.getBoundingClientRect(),composerRect=composer.getBoundingClientRect(),lineHeight=parseFloat(computed.lineHeight)||18;
-    const caretLeft=fieldRect.left-composerRect.left+marker.offsetLeft-field.scrollLeft,caretTop=fieldRect.top-composerRect.top+marker.offsetTop-field.scrollTop;mirror.remove();
-    menu.style.width=Math.min(300,Math.max(230,field.offsetWidth*.58))+'px';const left=Math.max(8,Math.min(caretLeft,composer.clientWidth-menu.offsetWidth-8));menu.style.left=left+'px';menu.style.right='auto';menu.style.bottom='auto';
-    const roomBelow=composer.clientHeight-caretTop-lineHeight,top=roomBelow>menu.offsetHeight+8?caretTop+lineHeight+5:Math.max(5,caretTop-menu.offsetHeight-7);menu.style.top=top+'px';
+    mirror.textContent=field.value.slice(0,field.selectionStart??field.value.length);marker.textContent='\u200b';mirror.append(marker);mentionMeasurement.replaceChildren(mirror);
+    const rect=field.getBoundingClientRect(),lineHeight=parseFloat(computed.lineHeight)||18;
+    const caretLeft=rect.left+marker.offsetLeft-field.scrollLeft,caretTop=Math.max(12,Math.min(innerHeight-12-lineHeight,rect.top+marker.offsetTop-field.scrollTop));mirror.remove();
+    const width=Math.min(300,Math.max(230,field.offsetWidth*.58),Math.max(0,innerWidth-24));
+    menu.style.position='fixed';menu.style.width=width+'px';menu.style.left=Math.max(12,Math.min(caretLeft,innerWidth-width-12))+'px';menu.style.right='auto';menu.style.bottom='auto';menu.style.maxHeight='190px';
+    const below=Math.max(0,innerHeight-caretTop-lineHeight-17),above=Math.max(0,caretTop-19),down=below>=menu.offsetHeight||below>=above;
+    menu.style.maxHeight=Math.min(190,down?below:above)+'px';
+    menu.style.top=(down?caretTop+lineHeight+5:Math.max(12,caretTop-menu.offsetHeight-7))+'px';
   }
   async function showMentions(field){
     if(state?.messageType==='PRIVATE_NOTE')return closeMentionMenu(field);
     const current=mentionState(field),menu=composerFor(field)?.querySelector('.mention-menu');if(!current||!menu)return closeMentionMenu(field);
     const requestedState=state,requestedUrl=state?.general?state.generalMembersUrl:api('/members'),requestedValue=field.value;
     const available=await members();if(state!==requestedState||field.value!==requestedValue||(state?.general?state.generalMembersUrl:api('/members'))!==requestedUrl)return;
-    const choices=available.filter(member=>[member.handle,member.name,member.email].some(value=>(value||'').toLowerCase().includes(current.query))).slice(0,6);
-    if(!choices.length){menu.hidden=true;return;}
-    menu.innerHTML=choices.map(member=>'<button type="button" role="option" data-handle="'+escape(member.handle)+'"><span>'+escape((member.name||'?').trim().charAt(0).toUpperCase())+'</span><div><strong>'+escape(member.name)+'</strong><small><b>@'+escape(member.handle)+'</b> · '+escape(member.email)+'</small></div></button>').join('');menu.hidden=false;positionMentionMenu(field,menu);
-    $$('button',menu).forEach(button=>button.addEventListener('mousedown',event=>{event.preventDefault();const match=mentionState(field);if(!match)return;field.setRangeText('@'+button.dataset.handle+' ',match.start,match.end,'end');menu.hidden=true;field.focus();if(field.form===view().start)updateDraftAudience();}));
+    if(!field.isConnected||document.activeElement!==field||(field.closest('dialog')&&!field.closest('dialog').open)||state?.messageType==='PRIVATE_NOTE')return closeMentionMenu(field);
+    const choices=available.filter(member=>[member.handle,member.name,member.email].some(value=>(value||'').toLowerCase().includes(current.query)));
+    if(!choices.length){closeMentionMenu(field);return;}
+    menu.innerHTML=choices.map(member=>'<button type="button" role="option" id="'+escape(menu.id+'-'+member.id)+'" aria-selected="false" data-handle="'+escape(member.handle)+'"><span aria-hidden="true">'+escape((member.name||'?').trim().charAt(0).toUpperCase())+'</span><div><strong>'+escape(member.name)+'</strong><small><b>@'+escape(member.handle)+'</b> · '+escape(member.email)+'</small></div></button>').join('');menu.hidden=false;if(!menu.matches(':popover-open'))menu.showPopover();field.setAttribute('aria-expanded','true');field.removeAttribute('aria-activedescendant');positionMentionMenu(field,menu);
+    $$('button',menu).forEach((button,index)=>{const person=choices[index];if(person.photoUrl){const image=document.createElement('img');image.alt='';image.style.visibility='hidden';image.onload=()=>{image.style.visibility='visible';};image.onerror=()=>image.remove();button.querySelector('span').append(image);image.src=person.photoUrl;}});
+    $$('button',menu).forEach(button=>button.addEventListener('mousedown',event=>{event.preventDefault();const match=mentionState(field);if(!match)return;field.setRangeText('@'+button.dataset.handle+' ',match.start,match.end,'end');closeMentionMenu(field);field.focus();if(field.form===view().start)updateDraftAudience();}));
   }
-  function wireComposer(field){if(field.dataset.mentionReady)return;field.dataset.mentionReady='true';field.addEventListener('input',()=>{showMentions(field);if(field.form===view().start)updateDraftAudience();});field.addEventListener('click',()=>showMentions(field));field.addEventListener('scroll',()=>showMentions(field));field.addEventListener('keydown',event=>{const menu=composerFor(field)?.querySelector('.mention-menu'),buttons=menu&&!menu.hidden?$$('button',menu):[];if(event.key==='Escape'&&menu&&!menu.hidden){event.preventDefault();event.stopPropagation();closeMentionMenu(field);}if(!buttons.length||!['ArrowDown','ArrowUp','Enter'].includes(event.key))return;event.preventDefault();let index=buttons.findIndex(button=>button.classList.contains('is-highlighted'));if(event.key==='Enter'&&index>=0){buttons[index].dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));return;}index=event.key==='ArrowUp'?(index<=0?buttons.length-1:index-1):(index+1)%buttons.length;buttons.forEach((button,i)=>button.classList.toggle('is-highlighted',i===index));});field.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==field)closeMentionMenu(field);},120));}
+  function wireComposer(field){
+    if(field.dataset.mentionReady)return;field.dataset.mentionReady='true';
+    const menu=composerFor(field)?.querySelector('.mention-menu');if(!menu)return;
+    menu.id=menu.id||'collaboration-mentions-'+(++mentionMenuSerial);menu.setAttribute('popover','manual');
+    field.setAttribute('role','combobox');field.setAttribute('aria-autocomplete','list');field.setAttribute('aria-controls',menu.id);field.setAttribute('aria-expanded','false');
+    field.addEventListener('input',()=>{showMentions(field);if(field.form===view().start)updateDraftAudience();});
+    field.addEventListener('click',()=>showMentions(field));field.addEventListener('scroll',()=>showMentions(field));
+    field.addEventListener('keydown',event=>{
+      const buttons=!menu.hidden?$$('button',menu):[];
+      if(event.key==='Escape'&&!menu.hidden){event.preventDefault();event.stopPropagation();closeMentionMenu(field);return;}
+      if(!buttons.length||!['ArrowDown','ArrowUp','Enter'].includes(event.key))return;event.preventDefault();
+      let index=buttons.findIndex(button=>button.classList.contains('is-highlighted'));
+      if(event.key==='Enter'){if(index>=0)buttons[index].dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));return;}
+      index=event.key==='ArrowUp'?(index<=0?buttons.length-1:index-1):(index+1)%buttons.length;
+      buttons.forEach((button,i)=>{button.classList.toggle('is-highlighted',i===index);button.setAttribute('aria-selected',String(i===index));});
+      field.setAttribute('aria-activedescendant',buttons[index].id);buttons[index].scrollIntoView?.({block:'nearest'});
+    });
+    field.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==field)closeMentionMenu(field);},120));
+  }
+  function repositionMentions(event){for(const field of document.querySelectorAll('[data-mention-ready]')){const menu=composerFor(field)?.querySelector('.mention-menu');if(menu&&!menu.hidden&&!(event?.target?.nodeType&&menu.contains(event.target)))positionMentionMenu(field,menu);}}
+  window.addEventListener('resize',repositionMentions);document.addEventListener('scroll',repositionMentions,true);
   function wireEnterToSend(field,form){if(field.dataset.enterSendReady)return;field.dataset.enterSendReady='true';field.addEventListener('keydown',event=>{if(event.defaultPrevented||event.isComposing||event.key!=='Enter'||event.shiftKey)return;event.preventDefault();const submit=$('.primary-button[type="submit"]',form)||$('button[type="submit"]',form);form.requestSubmit(submit);});}
   function wireAttachments(root=document){$$('.thread-attachment-button input',root).forEach(input=>{if(input.dataset.fileReady)return;input.dataset.fileReady='true';input.addEventListener('change',()=>{const label=input.closest('.thread-compose-tools').querySelector('[data-attachment-name]');label.textContent=input.files.length?input.files.length===1?input.files[0].name:input.files.length+' files selected':'No files selected';});});}
   function snapshotFrom(button){
@@ -93,6 +122,7 @@
     $$('[data-thread-composer-hint]',elements.dialog).forEach(hint=>hint.textContent=globalScope()?'Shared with platform administrators across accounts. Email notifications are off.':state.messageType==='PRIVATE_NOTE'?'Visible only to your signed-in account.':'Type @ to notify a teammate by email.');
   }
   async function sendGlobal(form,submitter){
+    if(form.dataset.saving)return;
     if(form===view().start&&state.currentReviewId){await loadConversation(state.currentReviewId,state.showBack,true);return;}
     const completing=submitter?.name==='status'&&submitter.value==='CLOSED';
     if(completing&&hasUnsentDraft()){const error=$('[data-thread-management-error]');error.textContent='Send your message or discard unsent changes before closing the conversation.';error.hidden=false;error.scrollIntoView({block:'nearest'});return;}
@@ -100,7 +130,7 @@
     const current=state,reviewId=state.currentReviewId,mode=state.messageType,creating=form===view().start&&!reviewId;if(form.dataset.saving)return;form.dataset.saving='true';const field=$('textarea',form),fileInput=$('input[type=file]',form),sentText=field.value,sentFiles=[...(fileInput?.files||[])];
     let feedback=form.querySelector('[data-global-feedback]')||form.querySelector('[data-thread-composer-hint]');if(!feedback){feedback=document.createElement('p');feedback.dataset.globalFeedback='';feedback.setAttribute('role','status');form.append(feedback);}feedback.textContent='Saving…';const send=$('button[type=submit]',form);if(send)send.disabled=true;
     if(completing)submitter.disabled=true;
-    const data=new FormData(form);if(closure){data.set('closeReason',closure.reason);if(closure.notes)data.set('body',closure.notes);}if(submitter?.name==='status')data.set('status',submitter.value);
+    const data=new FormData(form);if(creating){current.draftRequestId||=crypto.randomUUID();data.set('requestId',current.draftRequestId);}if(closure){data.set('closeReason',closure.reason);if(closure.notes)data.set('body',closure.notes);}if(submitter?.name==='status')data.set('status',submitter.value);
     const locked=creating?[...form.querySelectorAll('textarea,input[type=file]')].map(input=>({input,disabled:input.disabled})):[];locked.forEach(({input})=>input.disabled=true);
     const url=submitter?.name==='reopen'?api('/reviews/'+encodeURIComponent(submitter.value)+'/reopen'):form.action;
     try{const response=await fetch(url,{method:'POST',body:data,headers:{Accept:'application/json'}});const result=await response.json().catch(()=>({}));if(!response.ok||response.redirected||typeof result.reviewId!=='string')throw Error(result.error||'The shared discussion could not be saved.');if(state!==current||state.currentReviewId!==reviewId||state.messageType!==mode)return;if(field.value===sentText)field.value='';if(fileInput&&[...fileInput.files].every((f,i)=>f===sentFiles[i])&&fileInput.files.length===sentFiles.length)fileInput.value='';feedback.textContent='';if(completing){dialog().close();window.dispatchEvent(new Event('personal-collaboration-updated'));return;}if(creating){current.currentReviewId=result.reviewId;form.hidden=true;}const refreshed=await loadConversation(result.reviewId,state.showBack,true);if(refreshed===false&&state===current&&state.currentReviewId===result.reviewId&&state.messageType===mode){if(creating){const notice=document.createElement('div');notice.className='history-error';notice.setAttribute('role','status');notice.append(document.createTextNode('Conversation saved. Its messages could not be loaded. '));const retry=document.createElement('button');retry.type='button';retry.className='secondary-button compact-button';retry.textContent='Retry';retry.onclick=async()=>{if(state!==current||state.currentReviewId!==result.reviewId||state.messageType!==mode)return;retry.disabled=true;const loaded=await loadConversation(result.reviewId,state.showBack,true);if(loaded===false&&retry.isConnected)retry.disabled=false;};notice.append(retry);view().list.replaceChildren(notice);}else feedback.textContent='Reply saved. Refresh to see it in the conversation.';}if(state!==current)return;await markRecordConversationActive(current.type,current.key);if(!globalScope())window.dispatchEvent(new Event('personal-collaboration-updated'));}
@@ -368,6 +398,7 @@
     configureForms();if(!reload)return;if(state.currentReviewId)loadConversation(state.currentReviewId,state.showBack);else if(state.active?.length)loadConversation(state.active[0].id,false);else showNewConversation();
   }
   function showNewConversation(){
+    if(state)state.draftRequestId=null;
     state.currentReview=null;state.currentReviewId=null;state.draftTitle=state.general?'':state.label.slice(0,240);state.draftPeople=[];state.draftExplicit=false;state.draftDue='';
     const elements=view();elements.reply.hidden=true;elements.start.hidden=!state.canCollaborate;elements.list.innerHTML='<div class="conversation-empty"><svg viewBox="0 0 24 24"><path d="M5 5.5h14v9H9l-4 4v-13Z"/></svg><strong>'+(state.messageType==='PRIVATE_NOTE'?'Add a private note':'Start a team conversation')+'</strong><span>'+(state.messageType==='PRIVATE_NOTE'?'Only your signed-in user can read it.':'Keep the discussion attached to this exact record.')+'</span>'+(state.closedCount?'<a class="conversation-history-link" href="'+escape(state.historyUrl)+'">View '+state.closedCount+' closed conversation'+(state.closedCount===1?'':'s')+'</a>':'')+'</div>';configureForms();renderDraftManagement();renderSubject(null,true);if(!elements.start.hidden)$('#thread-title-input').focus();
   }
@@ -463,7 +494,8 @@
     $$('.collaboration-composer').forEach(form=>form.addEventListener('submit',event=>{const field=$('textarea',form),files=$('input[type=file]',form)?.files;if(form===view().start){if(state?.general){event.preventDefault();sendGeneral(form);return;}if(!state.draftTitle?.trim()){event.preventDefault();const error=$('[data-thread-title-error]');error.textContent='Enter a subject.';error.hidden=false;$('#thread-title-input').focus();return;}form.elements.title.value=state.draftTitle;$$('[data-draft-field]',form).forEach(n=>n.remove());for(const [name,value] of [['dueDate',state.draftDue||''],...(state.draftPeople||[]).map(id=>['people',id])]){const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;input.dataset.draftField='';form.append(input);}}if(!event.submitter?.name&&!field.value.trim()&&!files?.length){event.preventDefault();field.focus();return;}if(globalScope()||state?.personalContext||form===view().start||form===view().reply){event.preventDefault();sendGlobal(form,event.submitter);}}));
     $$('[data-thread-dialog-close]').forEach(button=>button.addEventListener('click',requestThreadClose));
     dialog()?.addEventListener('cancel',event=>{event.preventDefault();requestThreadClose();});
-    dialog()?.addEventListener('close',()=>{clearDrafts();if(state?.trigger?.isConnected)state.trigger.focus({preventScroll:true});if(state?.personalContext||state?.general)window.dispatchEvent(new Event('personal-collaboration-updated'));});
+    const registerOutsideClose=()=>window.NextAiDialogs?.registerDismissal(dialog(),{canDismiss:()=>state?.mode==='PERSISTENT'&&!hasUnsentDraft()&&!closingDraft&&!state?.huddleFinalize&&![view().start,view().reply].some(form=>form?.dataset.saving),close:requestThreadClose,opener:()=>state?.trigger});if(window.NextAiDialogs)registerOutsideClose();else window.addEventListener('nextai-dialogs-ready',registerOutsideClose,{once:true});
+    dialog()?.addEventListener('close',()=>{$$('[data-mention-ready]',dialog()).forEach(closeMentionMenu);clearDrafts();if(state?.trigger?.isConnected)state.trigger.focus({preventScroll:true});if(state?.personalContext||state?.general)window.dispatchEvent(new Event('personal-collaboration-updated'));});
     dialog()?.addEventListener('click',event=>{if(event.target===event.currentTarget)requestThreadClose();});
     const auto=$('[data-thread-autopen="true"]');if(auto)setTimeout(()=>window.openCollaborationReview(auto),80);
     connectHuddles();

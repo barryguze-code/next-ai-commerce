@@ -41,3 +41,11 @@ second profit model.
 - Marketplace fees and financial settlements retain their Amazon or Walmart source identity.
 - Carrier adjustments append corrections; they never overwrite the original label transaction.
 
+
+## Unsaved FBM package planning estimates
+
+For a new FBM SKU with no saved/default/recipe/historical package choice, use the account’s current priced USD packages without a SKU Hunter dependency. Sum each mapped component’s master-case volume divided by units per case, multiplied by the SKU’s mapped each quantity; add a 25% planning space allowance. Select the smallest measured package volume covering this amount. Known refrigerated/frozen or mixed storage research constrains the measured-volume branch; it does not validate cold-chain suitability.
+
+If the volume exceeds every suitable measured package, estimate the number of largest-package parcels with ceiling division, up to the existing 50-package limit. Missing measurements or an unavailable volume/storage match uses the highest current priced account-package rate as a conservative one-parcel allowance. This is neither a carrier quote nor a cost ceiling; fit, gross weight, coolant and the actual parcel count remain unverified. Missing/ambiguous rates or currency stay unknown.
+
+Shipping amounts and dependent profit retain explicit estimate provenance and amber presentation, including negative estimates with their minus sign. Saving confirms the entered costs, not physical fit. No automatic package selection is persisted. Saved choices take precedence; other missing financial inputs remain Pending. FBA and historical order calculations are unchanged.

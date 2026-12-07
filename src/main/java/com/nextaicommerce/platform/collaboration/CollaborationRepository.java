@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class CollaborationRepository {
-    public record Member(UUID id,String name,String email,String handle) {}
+    public record Member(UUID id,String name,String email,String handle,String photoUrl) {public Member(UUID id,String name,String email,String handle){this(id,name,email,handle,null);}}
     public record Review(UUID id,String subjectType,String subjectKey,String subjectLabel,String marketplace,
             String actionKind,String title,String status,String requester,String assigneeName,String assigneeEmail,
             Instant dueAt,Instant createdAt,Instant updatedAt,Instant closedAt,int messageCount,int privateNoteCount,
@@ -141,13 +141,24 @@ public class CollaborationRepository {
     public List<Member> members(UUID tenantId){
         setContext(tenantId,null);
         var rows=jdbc.query("""
-            SELECT user_account.id,user_account.display_name,user_account.email FROM app_users user_account
+            SELECT user_account.id,user_account.display_name,user_account.email,picture.user_id FROM app_users user_account LEFT JOIN user_profile_pictures picture ON picture.user_id=user_account.id
             WHERE user_account.status='ACTIVE' AND (EXISTS(SELECT 1 FROM effective_account_memberships membership WHERE membership.tenant_id=? AND membership.user_id=user_account.id) OR EXISTS(SELECT 1 FROM platform_administrators p WHERE p.user_id=user_account.id AND p.active))
             ORDER BY lower(user_account.display_name),lower(user_account.email),user_account.id
-            """,(rs,row)->new Member(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),null),tenantId);
+            """,(rs,row)->new Member(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),null,rs.getObject(4)==null?null:CollaborationWatchers.photoUrl(tenantId,rs.getObject(1,UUID.class))),tenantId);
         var counts=new java.util.HashMap<String,Integer>();rows.forEach(member->counts.merge(baseHandle(member),1,Integer::sum));
-        return rows.stream().map(member->{String handle=baseHandle(member);if(counts.getOrDefault(handle,0)>1)handle+="."+member.id().toString().substring(0,6);return new Member(member.id(),member.name(),member.email(),handle);}).toList();
+        return rows.stream().map(member->{String handle=baseHandle(member);if(counts.getOrDefault(handle,0)>1)handle+="."+member.id().toString().substring(0,6);return new Member(member.id(),member.name(),member.email(),handle,member.photoUrl());}).toList();
     }
+
+    /** Current source-store membership for an already-authorized conversation. */
+    @Transactional(readOnly=true)
+    public List<Member> membersForReview(UUID tenant,UUID id,String actor){
+        var review=review(tenant,id,actor);if(review==null)throw new org.springframework.security.access.AccessDeniedException("Conversation access required.");
+        var all=members(tenant);if(all.isEmpty())return all;setContext(tenant,actor);
+        var args=new ArrayList<Object>();all.forEach(m->args.add(m.id()));args.add(tenant);args.add(id);
+        var allowed=new java.util.HashSet<>(jdbc.query("SELECT person.id FROM collaboration_reviews review JOIN app_users person ON person.id IN ("+String.join(",",Collections.nCopies(all.size(),"?"))+") WHERE review.tenant_id=? AND review.id=? AND ("+sourceAccessFor("person.email")+")",(rs,n)->rs.getObject(1,UUID.class),args.toArray()));
+        return all.stream().filter(m->allowed.contains(m.id())).toList();
+    }
+    static String sourceAccessFor(String viewerExpression){return SHOPIFY_THREAD_ACCESS.replace(VIEWER,viewerExpression);}
 
     @Transactional(readOnly=true)
     public Member currentMember(UUID tenantId,String email){
@@ -238,7 +249,7 @@ public class CollaborationRepository {
         String marks=String.join(",",Collections.nCopies(ids.size(),"?"));
         var args=new ArrayList<Object>();args.add(tenantId);args.addAll(ids);
         String sql="""
-            SELECT review.id,person.id,person.display_name,bool_or(audience.assigned),bool_or(audience.participant)
+            SELECT review.id,person.id,person.display_name,bool_or(audience.assigned),bool_or(audience.participant),picture.user_id
             FROM collaboration_reviews review CROSS JOIN LATERAL (
               SELECT a.user_id,true AS assigned,false AS participant FROM collaboration_assignments a
                 WHERE a.tenant_id=review.tenant_id AND a.review_id=review.id
@@ -254,12 +265,12 @@ public class CollaborationRepository {
                 WHERE lower(requester.email)=lower(review.requested_by)
                   AND NOT EXISTS(SELECT 1 FROM collaboration_messages public_message
                     WHERE public_message.tenant_id=review.tenant_id AND public_message.review_id=review.id AND public_message.message_type='TEAM_CHAT')
-            ) audience JOIN app_users person ON person.id=audience.user_id
+            ) audience JOIN app_users person ON person.id=audience.user_id LEFT JOIN user_profile_pictures picture ON picture.user_id=person.id
             WHERE review.tenant_id=? AND review.id IN (%s) AND (%s)
-            GROUP BY review.id,person.id,person.display_name ORDER BY review.id,lower(person.display_name),person.id
+            GROUP BY review.id,person.id,person.display_name,picture.user_id ORDER BY review.id,lower(person.display_name),person.id
             """.formatted(marks,VISIBLE_THREAD);
         jdbc.query(sql,(org.springframework.jdbc.core.RowCallbackHandler)rs->result.computeIfAbsent(rs.getObject(1,UUID.class),id->new ArrayList<>())
-            .add(new CollaborationPerson(rs.getObject(2,UUID.class),rs.getString(3),rs.getBoolean(4),rs.getBoolean(5))),args.toArray());
+            .add(new CollaborationPerson(rs.getObject(2,UUID.class),rs.getString(3),rs.getBoolean(4),rs.getBoolean(5),rs.getObject(6)==null?null:CollaborationWatchers.photoUrl(tenantId,rs.getObject(2,UUID.class)))),args.toArray());
         return result;
     }
 
@@ -452,6 +463,39 @@ public class CollaborationRepository {
         return posted;
     }
 
+    /** A draft UUID is a retry key, never record identity or permission. The transaction lock
+     * serializes simultaneous submissions across application processes without merging distinct drafts. */
+    @Transactional
+    public PostedMessage createInitialConversationOnce(UUID requestId,UUID tenantId,String subjectType,String subjectKey,String subjectLabel,String marketplace,
+            String actionKind,String title,String message,String messageType,String contextSnapshot,String parentUrl,
+            String actor,Set<UUID> people,java.time.LocalDate date,String zone,List<AttachmentUpload> files){
+        setContext(tenantId,actor);
+        var mapper=new tools.jackson.databind.ObjectMapper();
+        var input=new java.util.ArrayList<Object>(java.util.Arrays.asList(subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,message,messageType,contextSnapshot,parentUrl,
+            people.stream().map(UUID::toString).sorted().toList(),date==null?null:date.toString(),zone));
+        for(var file:files)input.add(java.util.Arrays.asList(file.fileName(),file.contentType(),file.bytes()));
+        final String fingerprint;
+        try{fingerprint=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(input)));}
+        catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+        String key=tenantId+"|"+actor.toLowerCase(Locale.ROOT)+"|"+requestId;
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",(org.springframework.jdbc.core.ResultSetExtractor<Void>)rs->null,key);
+        var prior=jdbc.query("""
+            SELECT id,context_snapshot->>'_createRequestHash',context_snapshot->>'_createMessageId' FROM collaboration_reviews
+            WHERE tenant_id=? AND lower(requested_by)=lower(?) AND context_snapshot->>'_createRequestId'=?
+            """,(rs,n)->new String[]{rs.getString(1),rs.getString(2),rs.getString(3)},tenantId,actor,requestId.toString());
+        if(!prior.isEmpty()){
+            var saved=prior.getFirst();
+            if(!fingerprint.equals(saved[1]))throw new IllegalArgumentException("This draft was already saved with different content. Open the saved conversation before creating another.");
+            if(review(tenantId,UUID.fromString(saved[0]),actor)==null)throw new org.springframework.security.access.AccessDeniedException("Conversation access required.");
+            return new PostedMessage(UUID.fromString(saved[0]),UUID.fromString(saved[2]));
+        }
+        var snapshot=(tools.jackson.databind.node.ObjectNode)mapper.readTree(contextSnapshot);
+        snapshot.put("_createRequestId",requestId.toString());snapshot.put("_createRequestHash",fingerprint);
+        var posted=createInitialConversation(tenantId,subjectType,subjectKey,subjectLabel,marketplace,actionKind,title,message,messageType,mapper.writeValueAsString(snapshot),parentUrl,actor,people,date,zone,files);
+        jdbc.update("UPDATE collaboration_reviews SET context_snapshot=context_snapshot||jsonb_build_object('_createMessageId',?::text) WHERE tenant_id=? AND id=?",posted.messageId().toString(),tenantId,posted.reviewId());
+        return posted;
+    }
+
     /** Resolve existing artwork in one query, without fetching Amazon or decoding pictures. */
     @Transactional(readOnly=true)
     public Map<UUID,String> pictures(UUID tenantId,List<Review> reviews,String actor){
@@ -587,13 +631,17 @@ public class CollaborationRepository {
     }
 
     @Transactional
-    public PostedMessage assign(UUID tenantId,UUID reviewId,String actor,Set<UUID> requested,boolean replace){
+    public PostedMessage assign(UUID tenantId,UUID reviewId,String actor,Set<UUID> requested,boolean replace){return assign(tenantId,reviewId,actor,requested,replace,null);}
+    @Transactional
+    public PostedMessage assign(UUID tenantId,UUID reviewId,String actor,Set<UUID> requested,boolean replace,Instant expectedUpdatedAt){
         setContext(tenantId,actor);
         if(!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM app_users u WHERE lower(u.email)=lower(?) AND u.status='ACTIVE' AND (EXISTS(SELECT 1 FROM platform_administrators p WHERE p.user_id=u.id AND p.active) OR EXISTS(SELECT 1 FROM effective_account_memberships m WHERE m.user_id=u.id AND m.tenant_id=? AND m.role IN ('OWNER','ADMIN','OPERATOR'))))",Boolean.class,actor,tenantId)))throw new org.springframework.security.access.AccessDeniedException("Your role cannot assign tasks.");
         var review=review(tenantId,reviewId,actor);if(review==null||review.messageCount()==review.privateNoteCount())throw new IllegalArgumentException("Choose a team conversation.");
         jdbc.queryForObject("SELECT id FROM collaboration_reviews WHERE tenant_id=? AND id=? FOR UPDATE",UUID.class,tenantId,reviewId);
-        var team=members(tenantId);if(review.storeId()!=null)team=team.stream().filter(member->permittedSourceMember(tenantId,review.storeId(),member.id())).toList();var valid=team.stream().map(Member::id).collect(java.util.stream.Collectors.toSet());
+        if(expectedUpdatedAt!=null){var fresh=review(tenantId,reviewId,actor);if(fresh==null||!expectedUpdatedAt.equals(fresh.updatedAt()))throw new IllegalArgumentException("Assignment changed in another window. Reopen the chooser before saving.");}
+        var team=membersForReview(tenantId,reviewId,actor);var valid=team.stream().map(Member::id).collect(java.util.stream.Collectors.toSet());
         if(!valid.containsAll(requested))throw new IllegalArgumentException("Choose active teammates from this account.");
+        setContext(tenantId,actor); // Directory reads clear viewer context; metadata guards need the real actor.
         var before=new LinkedHashSet<>(jdbc.queryForList("SELECT user_id FROM collaboration_assignments WHERE tenant_id=? AND review_id=?",UUID.class,tenantId,reviewId));
         UUID legacy=jdbc.queryForObject("SELECT assigned_to FROM collaboration_reviews WHERE tenant_id=? AND id=?",UUID.class,tenantId,reviewId);if(legacy!=null)before.add(legacy);
         var after=new LinkedHashSet<>(replace?requested:before);after.addAll(requested);

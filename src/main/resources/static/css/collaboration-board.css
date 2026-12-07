@@ -37,13 +37,15 @@
 #personal-queue tr:has(.personal-group-toggle){background:var(--surface-soft,#f6f8fb)}
 
 #personal-queue .personal-dragging{background:var(--surface,#fff);opacity:.65}
-#personal-queue tr.personal-drop-before td{box-shadow:inset 0 3px 0 var(--blue,#2e6be6)}
-#personal-queue tr.personal-drop-after td{box-shadow:inset 0 -3px 0 var(--blue,#2e6be6)}
-#personal-queue .personal-drop-before td:first-child,#personal-queue .personal-drop-after td:first-child{position:relative}
-#personal-queue .personal-drop-before td:first-child::before,#personal-queue .personal-drop-after td:first-child::before{content:"";position:absolute;left:0;width:7px;height:7px;border:2px solid var(--blue,#2e6be6);border-radius:50%;background:var(--surface,#fff);z-index:1;pointer-events:none}
-#personal-queue .personal-drop-before td:first-child::before{top:-4px}
-#personal-queue .personal-drop-after td:first-child::before{bottom:-4px}
+#personal-queue.personal-row-moving,#personal-queue.personal-row-moving *{cursor:grabbing!important;user-select:none}
+#personal-queue tr.personal-dragging td{box-shadow:inset 0 -2px 0 var(--muted,#718096)}
+#personal-queue tr:is(.personal-drop-before,.personal-drop-after){position:relative}
+#personal-queue tr:is(.personal-drop-before,.personal-drop-after)::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--blue,#2e6be6);z-index:5;pointer-events:none}
+#personal-queue tr.personal-drop-before::after{top:0}
+#personal-queue tr.personal-drop-after::after{bottom:0}
 #personal-queue .personal-priority-cell{white-space:nowrap;font-variant-numeric:tabular-nums}
+#personal-queue [data-priority-number]{font-size:16px;font-weight:600}
+#personal-queue .personal-subject-open{display:block;border:0;background:transparent;color:inherit;font:inherit;font-weight:600;padding:0;text-align:left;cursor:pointer}
 #personal-queue .personal-priority-handle{border:0;background:transparent;color:var(--muted);font:inherit;padding:5px;min-width:28px;min-height:28px;cursor:grab}
 #personal-queue .personal-priority-handle:active{cursor:grabbing}
 
@@ -62,12 +64,7 @@
 
 #personal-queue .personal-subject-cell{text-align:left}
 #personal-queue .collaboration-record-copy{text-align:left;position:relative}
-#personal-queue [data-priority-after-record=true] .collaboration-record-copy{padding-left:30px}
-#personal-queue .personal-subject-handle{position:absolute;left:0;top:50%;transform:translateY(-50%)}
 #personal-queue .collaboration-record-copy>strong,#personal-queue .collaboration-record-copy>small,#personal-queue .collaboration-topic>small{display:block}
-#personal-queue tr.personal-drop-unchanged td{box-shadow:inset 0 3px 0 var(--muted,#718096)}
-#personal-queue tr.personal-drop-unchanged.personal-drop-after td{box-shadow:inset 0 -3px 0 var(--muted,#718096)}
-#personal-queue .personal-drop-unchanged td:first-child::before{border-color:var(--muted,#718096)}
 #personal-queue .personal-subject-cell .table-overview-layout{justify-content:flex-start;min-width:0!important;width:100%}
 #personal-queue .personal-subject-cell .collaboration-record-copy{flex:1;min-width:0}
 
@@ -112,3 +109,22 @@ html[data-theme=dark] #personal-queue .personal-group-chevron::before{border-col
 #personal-queue .collaboration-table::after{content:"";display:table-row;height:14px}
 /* Keep date labels clear of both their own divider handle and the preceding one. */
 #personal-queue .personal-group-toggle{box-sizing:border-box;min-height:56px;padding:14px 20px 22px;line-height:20px}
+
+/* Confirmed reorder feedback preserves row/status text and its original cell backgrounds. */
+#personal-queue tr.personal-priority-saved>td{animation:personal-priority-saved var(--priority-highlight-duration,1s) ease-out both}
+@keyframes personal-priority-saved{from{background-color:var(--ui-action-soft)}to{background-color:var(--priority-original-background,transparent)}}
+html[data-theme=dark] #personal-queue [data-priority-number]{color:var(--ink)}
+@media(prefers-reduced-motion:reduce){#personal-queue tr.personal-priority-saved>td{animation:none;background-color:var(--ui-action-soft)}}
+
+/* Shared compact people chips: photos carry identity, never an extra checkmark. */
+#personal-queue :is(.personal-people-trigger,.assignment-trigger){display:inline-flex;align-items:center;gap:6px;padding:4px 6px;min-width:0;max-width:100%;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+#personal-queue :is(.personal-people-trigger,.assignment-trigger):is(:hover,:focus-visible){border-color:var(--ui-action-line);background:var(--ui-action-soft)}
+#personal-queue .personal-person-chips{display:inline-flex;align-items:center;gap:4px;min-width:0}
+#personal-queue .personal-person-chip,.assignment-person-avatar{display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border:1px solid var(--line);border-radius:50%;overflow:hidden;background:var(--ui-action-soft);color:var(--ui-action-text);font-size:11px;font-weight:600}
+#personal-queue .personal-person-chip img,.assignment-person-avatar img{width:100%;height:100%;object-fit:cover}
+#personal-queue .personal-people-chevron{color:var(--muted);font-size:12px}
+.assignment-people .assignment-person-option{position:relative;display:flex;align-items:center;gap:9px;border:1px solid transparent;border-radius:9px;padding:7px;cursor:pointer}
+.assignment-people .assignment-person-option[data-selected=true]{border-color:var(--ui-action-line);background:var(--ui-action-soft)}
+.assignment-people .assignment-person-option:focus-within{outline:2px solid var(--blue);outline-offset:1px}
+.assignment-people .assignment-person-option>input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%)}
+.assignment-person-name{color:var(--ink);font-size:13px}

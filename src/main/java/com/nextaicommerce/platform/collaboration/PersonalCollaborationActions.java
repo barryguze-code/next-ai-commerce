@@ -34,8 +34,12 @@ class PersonalCollaborationActions {
     }
     @Transactional
     public CollaborationRepository.Review assign(String email,boolean staff,java.util.UUID id,java.util.Set<java.util.UUID> people) {
+        return assign(email,staff,id,people,null);
+    }
+    @Transactional
+    public CollaborationRepository.Review assign(String email,boolean staff,java.util.UUID id,java.util.Set<java.util.UUID> people,java.time.Instant expectedUpdatedAt){
         var card=editable(email,staff,id);
-        reviews.assign(card.account(),id,email,people,true);
+        if(expectedUpdatedAt==null)reviews.assign(card.account(),id,email,people,true);else reviews.assign(card.account(),id,email,people,true,expectedUpdatedAt);
         return reviews.review(card.account(),id,email);
     }
 

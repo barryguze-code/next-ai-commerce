@@ -115,7 +115,8 @@ html[data-theme=dark] body.app-page :is(.table-grid-header,.package-list-heading
 html[data-theme=dark] body.app-page :is(table.table-widget,table[data-table-widget])>thead>tr>th :is(a,button){color:inherit}
 
 /* One segmented component for conversation views and ledger movement scopes. */
-body.app-page :is(.collaboration-view-tabs,.history-scope-switch){display:flex;gap:6px;padding:3px;border:1px solid #dfe6ee;border-radius:11px;background:#f6f8fb;box-shadow:none}
+body.app-page .history-scope-switch{display:flex;gap:6px;padding:3px;border:1px solid #dfe6ee;border-radius:11px;background:#f6f8fb;box-shadow:none}
+body.app-page .collaboration-view-tabs{display:inline-flex;gap:6px;width:max-content;max-width:100%;min-width:0;flex:0 1 auto;align-self:flex-start;box-sizing:border-box;padding:3px;border:1px solid #dfe6ee;border-radius:11px;background:#f6f8fb;box-shadow:none}
 html body.app-page :is(.collaboration-view-tabs,.history-scope-switch)>:is(a,button).active{font-weight:600}
 /* Contextual type roles only: preserve heading weights, metric values, statuses and monospace code. */
 html body.app-page :is(.dialog-header,.drawer-header) h2,

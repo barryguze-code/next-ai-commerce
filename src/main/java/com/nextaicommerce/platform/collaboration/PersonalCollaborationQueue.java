@@ -218,12 +218,13 @@ public class PersonalCollaborationQueue {
                 select review.id,review.title,review.status,review.personal_reopened_at,review.created_at,review.subject_type,coalesce(review.assigned_to=?,false) OR EXISTS(SELECT 1 FROM collaboration_assignments mine WHERE mine.tenant_id=review.tenant_id AND mine.review_id=review.id AND mine.user_id=?),review.updated_at
                 from collaboration_reviews review where review.tenant_id=? and (?::uuid is null or review.id=?)
                 and (?='ALL' or ?='ASSIGNED' or (review.status='CLOSED')=(?='CLOSED')) and (?<>'ASSIGNED' or review.assigned_to=? or exists
-                (select 1 from collaboration_assignments ca where ca.tenant_id=review.tenant_id and ca.review_id=review.id and ca.user_id=?))
+                (select 1 from collaboration_assignments ca where ca.tenant_id=review.tenant_id and ca.review_id=review.id and ca.user_id=?)
+                    OR EXISTS(SELECT 1 FROM collaboration_review_watchers watch WHERE watch.tenant_id=review.tenant_id AND watch.review_id=review.id AND watch.user_id=?))
                 and (?<>'PRIVATE' or exists(select 1 from collaboration_messages mine where mine.tenant_id=review.tenant_id
                     and mine.review_id=review.id and mine.message_type='PRIVATE_NOTE' and lower(mine.author_email)=lower(?)))
                 and (
                 """+CollaborationRepository.VISIBLE_THREAD+")",r->{var k=new Key("REVIEW",r.getObject(1,UUID.class));
-                    cards.put(k,new Card(k,r.getString(2),a.id(),a.name(),null,r.getString(3),null,r.getString(6),null,r.getTimestamp(4),r.getTimestamp(5),a.id(),null,false,r.getBoolean(7),r.getTimestamp(8)));},user,user,a.id(),key==null?null:key.id(),key==null?null:key.id(),view,view,view,view,user,user,view,email);
+                    cards.put(k,new Card(k,r.getString(2),a.id(),a.name(),null,r.getString(3),null,r.getString(6),null,r.getTimestamp(4),r.getTimestamp(5),a.id(),null,false,r.getBoolean(7),r.getTimestamp(8)));},user,user,a.id(),key==null?null:key.id(),key==null?null:key.id(),view,view,view,view,user,user,user,view,email);
         }
         return cards;
     }
