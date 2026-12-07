@@ -111,3 +111,5 @@ html[data-theme=dark] .order-summary-disclosure{--summary-amber:#EDBB7B}
 .order-summary-initial .order-summary-refund-row{font-size:11px;min-height:3lh}
 .order-summary-placeholder .order-period-chart-legend{font-size:10px;min-height:1lh}
 .order-summary-placeholder .order-line-dates{min-height:1lh}
+
+html[data-theme=dark] .order-summary-facts .order-summary-fact-value{color:var(--ink)}
