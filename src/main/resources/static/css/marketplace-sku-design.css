@@ -33,8 +33,6 @@ html[data-theme=dark] .sku-sync-button{border-color:#385676;background:#17283a;c
 .sku-workspace .table-overview-picture{border:1px solid #d3dfed;box-shadow:0 3px 10px #233c5b08}
 .sku-workspace .table-overview-picture>b[hidden]{display:none!important}
 .sku-workspace .sku-table.table-widget td>strong{font-size:1rem;font-weight:750;font-variant-numeric:tabular-nums}
-.sku-workspace .sku-table.table-widget .weekly-sales{margin:18px auto 0}
-.sku-workspace .sku-table.table-widget .weekly-sales>span{font-size:.8rem;font-weight:700}
 .sku-workspace .sku-sales-total{font-size:.75rem;font-weight:700;color:var(--ink);white-space:nowrap}
 .sku-workspace .sku-table.table-widget tr:nth-child(odd){background:#f4f8ff}
 .sku-workspace .sku-table.table-widget tr:nth-child(even){background:#f4faf7}

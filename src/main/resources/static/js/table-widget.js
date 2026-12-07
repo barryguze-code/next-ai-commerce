@@ -223,13 +223,10 @@ function prepareOverview(root){
     layout.append(picture,rail);cell.append(layout);
   });
 }
-function purchasingChart(el){return !!el.closest('main[data-purchasing-status],table[data-table-widget="replenishment-draft"],.rp-sku-details[data-details-scope]');}
-function ordersWeeklyChart(el){return !!el.closest('main.orders-workspace .item-weekly-sales[data-column="four-week-sales"]');}
 function weeklyScale(el){
-  if(!purchasingChart(el)&&!ordersWeeklyChart(el))return;
   const product=el.closest('[data-replenishment-row]'),pack=Number(product?.dataset.pack),cases=!!(product&&el.closest('.item-weekly-sales')&&Number.isFinite(pack)&&pack>0),maximum=Number(el.dataset.weeklyMax);if(!Number.isFinite(maximum)||maximum<0)return;
   const peak=cases?maximum/pack:maximum;let upper=0;if(peak>0){const raw=peak/2,power=10**Math.floor(Math.log10(raw)),step=[1,2,2.5,5,10].map(n=>n*power).find(n=>n>=raw);upper=Math.ceil(peak/step)*step;}
-  el.classList.add('rp-weekly-chart');if(ordersWeeklyChart(el))el.classList.add('orders-weekly-chart');let axis=el.querySelector('.rp-weekly-axis');if(!axis){axis=document.createElement('small');axis.className='rp-weekly-axis';axis.setAttribute('aria-hidden','true');el.append(axis);}
+  let axis=el.querySelector('.weekly-sales-axis');if(!axis){axis=document.createElement('small');axis.className='weekly-sales-axis';axis.setAttribute('aria-hidden','true');el.append(axis);}
   const ticks=upper?[upper,upper/2,0]:[0];let labels=[];for(let digits=peak<1?2:0;digits<=8;digits++){labels=ticks.map(n=>new Intl.NumberFormat('en-US',{notation:upper>=1000?'compact':'standard',maximumFractionDigits:digits}).format(n));if(new Set(labels).size===labels.length)break;}
   axis.replaceChildren();ticks.forEach((n,index)=>{const tick=document.createElement('i');tick.textContent=labels[index];tick.style.top=(upper?index/(ticks.length-1)*100:100)+'%';axis.append(tick);});
   el.querySelectorAll(':scope>span[data-week]').forEach(bar=>{const value=Number(bar.dataset.value)/(cases?pack:1);bar.style.height=Math.max(2,upper?32*value/upper:0)+'px';});el.setAttribute('aria-label','Weekly '+(cases?'demand in cases':product?'demand in units':'sold SKU units')+'; scale 0 to '+upper+(cases?' cases; '+maximum+' units / '+pack+' units per case':' units'));
@@ -239,17 +236,15 @@ function prepareSalesBars(root){
   root.querySelectorAll('.weekly-sales:not([data-bars-ready])').forEach(el=>{
     const values=el.textContent.split('|').map(value=>Number(value.trim()));
     if(values.length!==4||values.some(value=>!Number.isFinite(value)||value<0))return;
-    el.dataset.barsReady='true';el.parentElement.dataset.exportValue=values.join(' | ');
+    el.dataset.barsReady='true';el.dataset.exportValue=values.join(' | ');el.parentElement.dataset.exportValue=el.dataset.exportValue;
     el.classList.add('weekly-sales-bars');el.textContent='';
-    el.dataset.weeklyMax=String(Math.max(...values));const max=Math.max(1,...values),anchor=new Date(root.dataset.salesAsOf||Date.now());
+    el.dataset.weeklyMax=String(Math.max(...values));const anchor=new Date(root.dataset.salesAsOf||Date.now());
     values.forEach((value,index)=>{
-      const bar=document.createElement('span');bar.textContent=String(value);bar.dataset.value=String(value);bar.style.height=Math.max(2,32*value/max)+'px';bar.dataset.week=String(index);
+      const bar=document.createElement('span');bar.dataset.value=String(value);bar.dataset.week=String(index);
       const end=new Date(anchor.getTime()-(3-index)*7*86400000),start=new Date(end.getTime()-7*86400000);
-      bar.title=start.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'2-digit'})+' – '+end.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'2-digit'})+': '+value+' units (rolling 7 days)';
+      const date=d=>d.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'});bar.dataset.tooltipMultiline='true';bar.title=date(start)+' - '+date(end)+'\n'+value+' unit';
       const product=el.closest('[data-replenishment-row]'),pack=Number(product?.dataset.pack);
       if(product&&el.closest('.item-weekly-sales')&&Number.isFinite(pack)&&pack>0){const quantity=value/pack>0&&value/pack<0.01?'<0.01':(Math.abs(value/pack*100-Math.round(value/pack*100))>0.000001?'≈ ':'')+new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(value/pack),date=d=>d.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'});bar.dataset.tooltipMultiline='true';bar.title='Rolling 7 days\n'+date(start)+' - '+date(end)+'\n'+quantity+' case ('+value+' units)';}
-      if(purchasingChart(el)&&el.closest('.rp-sku-details')){const date=d=>d.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'});bar.dataset.tooltipMultiline='true';bar.title=date(start)+' - '+date(end)+'\n'+value+' unit';}
-      if(ordersWeeklyChart(el)){const date=d=>d.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'});bar.dataset.tooltipMultiline='true';bar.title=date(start)+' - '+date(end)+'\n'+value+' unit';}
       bar.setAttribute('aria-label',bar.title+(product&&el.closest('.item-weekly-sales')&&Number.isFinite(pack)&&pack>0?' · '+value+' units / '+pack+' units per case = '+(value/pack)+' cases':'')+' · '+start.getFullYear()+'–'+end.getFullYear());bar.tabIndex=0;el.append(bar);
     });
     el.removeAttribute('title');weeklyScale(el);
@@ -459,7 +454,7 @@ function prepareRecordScrollFrames(){
 }
 function boot(){prepareTabOverflow();document.querySelectorAll('.desk-table:not([data-table-widget])').forEach(root=>{root.dataset.tableWidget='shipping-ready';root.dataset.gridRow='.candidate-row';const header=root.querySelector('.desk-table-head');header?.classList.add('table-grid-header');[...header.children].forEach((cell,index)=>{cell.dataset.column=['record-context','select','product','order','package','shipping','action'][index];cell.dataset.columnRequired=String(index===0||index===1||index===2||index===6);if(index===1)cell.dataset.title='Select'})});document.querySelectorAll('.data-card table:not([data-table-widget])').forEach((root,index)=>{if(root.tHead&&!root.closest('dialog'))root.dataset.tableWidget=location.pathname.replace(/\W+/g,'-')+'-'+index});document.querySelectorAll('[data-table-widget]:not([data-table-widget-ready])').forEach(root=>{root.dataset.tableWidgetReady='true';init(root)});document.querySelectorAll('[data-page-jump]').forEach(initPageJump);window.NextAiTableDataTools?.refresh();window.NextAiStandardTables?.enhance();prepareRecordScrollFrames()}
 function prepareMetricTables(){document.querySelectorAll('[data-rp-sales]').forEach(prepareSalesBars);}
-document.readyState==='loading'?document.addEventListener('DOMContentLoaded',()=>{boot();prepareMetricTables();}):(boot(),prepareMetricTables());window.NextAiTableWidget={refresh:boot,prepareMetrics:prepareSalesBars,updateWeeklyScale:root=>root.querySelectorAll('.rp-weekly-chart').forEach(weeklyScale),settleRecordViewport:sizeRecordScrollFrames,prepareIncomingRows(source,target){if(!source?.matches('table')||target?.dataset.tableWidget!=='replenishment-draft')throw Error('Unsupported page table');prepareContextColumn(source,target.closest('.table-wrap')||target);prepareOverview(source);tableColumns(source);prepareSalesBars(source);source.querySelectorAll('tr[data-replenishment-row] .table-overview-picture').forEach(picture=>picture.classList.add('product-thumbnail-slot','platform-product-photo'));},presentControlRow(toolbar){
+document.readyState==='loading'?document.addEventListener('DOMContentLoaded',()=>{boot();prepareMetricTables();}):(boot(),prepareMetricTables());window.NextAiTableWidget={refresh:boot,prepareMetrics:prepareSalesBars,updateWeeklyScale:root=>root.querySelectorAll('.weekly-sales-bars').forEach(weeklyScale),settleRecordViewport:sizeRecordScrollFrames,prepareIncomingRows(source,target){if(!source?.matches('table')||target?.dataset.tableWidget!=='replenishment-draft')throw Error('Unsupported page table');prepareContextColumn(source,target.closest('.table-wrap')||target);prepareOverview(source);tableColumns(source);prepareSalesBars(source);source.querySelectorAll('tr[data-replenishment-row] .table-overview-picture').forEach(picture=>picture.classList.add('product-thumbnail-slot','platform-product-photo'));},presentControlRow(toolbar){
  // Domain-owned search/filter/export retain their handlers; shared widget owns control artwork.
  for(const [selector,name,label] of [['.table-filter-control>summary','filter','Filters'],['#personal-download','download','Download CSV']]){
   const control=toolbar.querySelector(selector);if(!control||control.dataset.widgetControlArt===name)continue;

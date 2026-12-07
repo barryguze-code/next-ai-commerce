@@ -101,8 +101,6 @@ html[data-theme=dark] .amazon-order-status{filter:brightness(.85)}
 /* Final readability adjustments, scoped to the requested numeric columns. */
 .orders-workspace .order-list.table-widget .order-item>[data-column]:is([data-column=quantity],[data-column=sales],[data-column=available],[data-column=buy-box],[data-column=four-week-sales],[data-column=action]){text-align:center;justify-content:center;align-items:center;justify-items:center}
 .orders-workspace .order-list.table-widget .item-number>strong{font-size:1rem;font-weight:750;font-variant-numeric:tabular-nums}
-.orders-workspace .order-list.table-widget .weekly-sales{margin-inline:auto}
-.orders-workspace .order-list.table-widget .weekly-sales>span{font-size:.8rem;font-weight:700}
 .orders-workspace .order-list.table-widget .order-item-grid-header>[data-column]{font-weight:800;text-align:center}
 .orders-workspace .order-tab-count{display:inline-flex!important;align-items:baseline;gap:2px!important;white-space:nowrap;flex-wrap:nowrap;font-variant-numeric:tabular-nums}
 .orders-workspace .order-tab-caption{white-space:nowrap}

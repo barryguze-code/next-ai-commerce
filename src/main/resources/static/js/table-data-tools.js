@@ -170,6 +170,7 @@ function textOf(cell){
   if(!cell)return '';
   if(cell.dataset.exportValue!==undefined)return cell.dataset.exportValue;
   const copy=cell.cloneNode(true);
+  copy.querySelectorAll('.weekly-sales[data-export-value]').forEach(chart=>chart.replaceWith(document.createTextNode(' '+chart.dataset.exportValue+' ')));
   if(copy.matches('.item-number'))copy.querySelector(':scope > small')?.remove();
   copy.querySelectorAll('svg,img,script,style,.sr-only,.marketplace-links,.product-image-upload,.product-avatar,[hidden]').forEach(el=>el.remove());
   copy.querySelectorAll('button').forEach(el=>el.replaceWith(document.createTextNode(el.textContent)));
@@ -211,7 +212,7 @@ function exportValues(root,row,cols){
   return cols.map(col=>inventoryExportFields[col.id]?(fields[col.id][col.field]??''):textOf(columnCell(root,row,col)));
  }
 
- const weekly=String(row.querySelector('.item-weekly-sales')?.dataset.exportWeeks||row.querySelector('.weekly-sales')?.textContent||'').split('|').map(normalize);
+ const weekly=String(row.querySelector('.item-weekly-sales')?.dataset.exportWeeks||row.querySelector('.weekly-sales')?.dataset.exportValue||row.querySelector('.weekly-sales')?.textContent||'').split('|').map(normalize);
  if(root.dataset.provider==='SHOPIFY'){
   const fields={product:[data.exportProduct,data.exportSku,data.exportMapping],order:[data.exportOrder,data.exportDate,data.exportPayment,data.exportStatus,data.exportCancelled,data.exportReadiness],quantity:[data.exportQuantity,data.exportOpen],sales:[data.exportSales,data.exportCurrency],available:[data.exportAvailable],profit:['','Fees unavailable'],'four-week-sales':Array.from({length:4},(_,i)=>weekly[i]||'')};
   return cols.map(col=>shopifyOrderExportFields[col.id]?(fields[col.id][col.field]??''):textOf(columnCell(root,row,col)));

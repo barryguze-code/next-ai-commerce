@@ -24,8 +24,6 @@
 .sku-workspace .sku-inline-buybox.price-match .buy-box-price{color:#16865b}
 .sku-workspace .sku-inline-buybox.price-unknown .buy-box-price{color:var(--muted)}
 .sku-inline-buybox.price-match .profit-calculator-art{display:none}
-.sku-workspace .sku-table .item-weekly-sales .weekly-sales-bars{height:31px;min-height:31px;padding-top:10px;box-sizing:border-box;width:88px;min-width:88px}
-.sku-workspace .sku-table .item-weekly-sales .weekly-sales-bars>span{max-height:20px}
 
 /* Final SKU commercial-column presentation, after shared widget and profit styles. */
 @media(min-width:761px){
@@ -42,7 +40,7 @@
   .sku-workspace .customer-shipping-note{justify-content:flex-start;font-size:13px}
   .sku-workspace .sku-table .item-weekly-sales{align-items:flex-start;min-height:78px}
   .sku-workspace .sku-table .weekly-sold-totals{font-size:14px;font-weight:600}
-  .sku-workspace .sku-table .weekly-sales{margin:18px 0 0}
+
   .sku-workspace .sku-table .fba-stock{align-items:flex-start}
   .sku-workspace .sku-table .fba-stock-totals dd{color:var(--ink)}
   .sku-workspace .sku-table .fba-stock-totals dd:first-of-type{font-size:18px;font-weight:650}

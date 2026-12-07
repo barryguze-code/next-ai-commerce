@@ -55,7 +55,7 @@
  .orders-workspace .item-order-reference>.order-number{white-space:normal;overflow:visible;overflow-wrap:anywhere}
  .orders-workspace .order-list.table-widget .table-grid-header>[data-column]{white-space:normal;overflow-wrap:normal;letter-spacing:.04em;line-height:1.4}
  .orders-workspace .order-list.table-widget .item-weekly-sales{width:auto;max-width:none;min-width:0}
- .orders-workspace .item-weekly-sales .weekly-sales{width:100%!important;min-width:0;max-width:100%}
+
  .orders-workspace .weekly-sold-totals{display:flex;justify-content:center;flex-wrap:wrap;white-space:normal;gap:2px 4px}
  .orders-workspace .item-weekly-sales .sku-refund-summary{white-space:normal}
  .orders-workspace .fba-stock-totals{gap:3px 6px}

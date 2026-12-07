@@ -82,12 +82,14 @@ html[data-theme=dark] .table-action-trigger .table-action-alert{border-color:#17
 .table-warning-panel{position:fixed;z-index:1400;width:280px;padding:14px;border:1px solid var(--line,#dce4ee);border-radius:12px;background:var(--surface,#fff);color:var(--ink);box-shadow:0 8px 30px #172b4430;text-align:left}
 .table-warning-panel .shortage-message{display:grid;gap:12px;white-space:normal;margin:0}
 .table-warning-panel .shortage-message>span{white-space:normal}
-.table-widget .weekly-sales-bars{display:flex;align-items:end;gap:4px;height:44px;min-width:76px}
-.weekly-sales-bars{padding-top:12px;border-bottom:1px solid #879ab744;background:repeating-linear-gradient(to top,transparent 0,transparent 13px,#879ab71c 13px,#879ab71c 14px)}
-.weekly-sales-bars>span{position:relative;display:flex;flex:1;align-items:start;justify-content:center;min-height:2px;background:color-mix(in srgb,var(--bar) 18%,transparent);color:var(--bar);border:1px solid var(--bar);border-bottom:0;border-radius:2px 2px 0 0;font-size:10px;font-weight:750;line-height:12px;text-indent:0;padding:0;--bar:#3678bd;transform:none}
+/* Shared four-week mini-chart: empty bars, readable axis, values in tooltips/data only. */
+.weekly-sales-bars{--weekly-axis-gutter:40px;position:relative;display:flex;align-items:flex-end;gap:4px;width:100%;min-width:0;max-width:100%;height:44px;min-height:44px;padding:12px 0 0 var(--weekly-axis-gutter);box-sizing:border-box;font-size:10px;line-height:1;border:0;background:repeating-linear-gradient(to top,transparent 0,transparent 15px,#879ab71c 15px,#879ab71c 16px);background-position:right bottom;background-size:calc(100% - var(--weekly-axis-gutter)) 32px;background-repeat:no-repeat}
+.weekly-sales-bars::after{content:"";position:absolute;left:var(--weekly-axis-gutter);right:0;bottom:0;border-top:1px solid #879ab744;pointer-events:none}
+.weekly-sales-bars>span[data-week]{position:relative;display:block;flex:1;min-width:0;min-height:2px;padding:0;background:color-mix(in srgb,var(--bar) 18%,transparent);border:1px solid var(--bar);border-bottom:0;border-radius:2px 2px 0 0;--bar:#3678bd}
 .weekly-sales-bars>span[data-week="1"]{--bar:#9271c2}.weekly-sales-bars>span[data-week="2"]{--bar:#bd8724}.weekly-sales-bars>span[data-week="3"]{--bar:#238d86}
-.weekly-sales-bars>span{color:transparent}.weekly-sales-bars>span:before{content:attr(data-value);position:absolute;bottom:100%;padding-bottom:3px;color:var(--text,#29435e)}html[data-theme=dark] .weekly-sales-bars>span:before{color:#dce9fa}
-html[data-theme=dark] .weekly-sales-bars>span{background:color-mix(in srgb,var(--bar) 22%,transparent)}
+html[data-theme=dark] .weekly-sales-bars>span[data-week]{background:color-mix(in srgb,var(--bar) 22%,transparent)}
+.weekly-sales-axis{position:absolute;left:0;top:12px;bottom:0;width:calc(var(--weekly-axis-gutter) - 5px);pointer-events:none;color:var(--muted);font-size:10px;font-weight:400;line-height:1;text-align:right}
+.weekly-sales-axis i{position:absolute;right:0;bottom:auto;font:inherit;font-style:normal;white-space:nowrap;transform:translateY(-50%)}
 .table-standard-toolbar{justify-content:space-between;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line,#dce4ee);background:var(--surface,#fff);gap:10px}
 .table-standard-toolbar>form{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0}
 .table-standard-toolbar input[type=search]{min-width:0}

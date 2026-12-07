@@ -208,3 +208,26 @@ See engineering-plan Section45 for evidence and rollout limitations.
 Follow the canonical [operational product-thumbnail standard](UX_DESIGN_STANDARDS.md#product-thumbnails-in-operational-tables).
 The product-only `product-thumbnail-slot` adapter preserves existing slots and
 handlers; it is not a global rule for `.table-overview-picture` or all images.
+
+## Four-week mini-charts — owner direction 2026-12-07
+
+`table-widget.js` renders all `.weekly-sales` four-period charts through one shared
+scale and `table-widget.css` presentation, including Orders, Purchasing, Marketplace
+and FBA Replenishment, their tabs, paged rows and lazily loaded SKU details. Bars
+have no visible or hidden numeric text nodes and no pseudo-element value labels.
+Do not reintroduce per-menu geometry/number-hiding overrides. Values remain in
+numeric data attributes, existing export metadata, hover/focus tooltips and accessible
+names; removing bar text must never change export/sort values or the source data.
+
+Use 10px muted top/middle/zero ticks in a separate 40px gutter and four colored bars
+across the remaining cell width. One shared nice-upper scale controls both ticks
+and bar heights. Purchasing product rows use their verified case factor; SKU rows
+use sold units. All-zero data has one zero tick; incomplete/unparseable data must
+not acquire a fabricated numeric scale. No currency sign or axis title. Retain the
+existing 32px plot/44px component, responsive width and refund overlay aligned only
+to that plot. Preserve current column sizing and all business quantities.
+
+SKU bar tooltips use two lines: `MM/DD - MM/DD` and `[N] unit`; full years remain
+accessible. Product demand tooltips retain their three-line rolling-period/cases-and-
+units contract. Existing source reporting dates and permissions remain authoritative.
+
