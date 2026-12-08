@@ -158,6 +158,7 @@ public class CollaborationRepository {
         var allowed=new java.util.HashSet<>(jdbc.query("SELECT person.id FROM collaboration_reviews review JOIN app_users person ON person.id IN ("+String.join(",",Collections.nCopies(all.size(),"?"))+") WHERE review.tenant_id=? AND review.id=? AND ("+sourceAccessFor("person.email")+")",(rs,n)->rs.getObject(1,UUID.class),args.toArray()));
         return all.stream().filter(m->allowed.contains(m.id())).toList();
     }
+    static String sourceStoreExpression(){return SOURCE_STORE;}
     static String sourceAccessFor(String viewerExpression){return SHOPIFY_THREAD_ACCESS.replace(VIEWER,viewerExpression);}
 
     @Transactional(readOnly=true)

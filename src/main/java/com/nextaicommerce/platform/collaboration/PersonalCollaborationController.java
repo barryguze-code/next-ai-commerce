@@ -18,10 +18,12 @@ class PersonalCollaborationController {
     private final com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts;
     private final CollaborationDeletion deletion;
     private final CollaborationWatchers watchers;
+    private final CollaborationPriorities priorities;
     PersonalCollaborationController(PersonalCollaborationQueue queue, PersonalCollaborationActions actions, CollaborationRepository reviews,com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts){this(queue,actions,reviews,accounts,null,null);}
     PersonalCollaborationController(PersonalCollaborationQueue queue, PersonalCollaborationActions actions, CollaborationRepository reviews,com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts,CollaborationDeletion deletion){this(queue,actions,reviews,accounts,deletion,null);}
+    PersonalCollaborationController(PersonalCollaborationQueue queue, PersonalCollaborationActions actions, CollaborationRepository reviews,com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts,CollaborationDeletion deletion,CollaborationWatchers watchers){this(queue,actions,reviews,accounts,deletion,watchers,null);}
     @org.springframework.beans.factory.annotation.Autowired
-    PersonalCollaborationController(PersonalCollaborationQueue queue, PersonalCollaborationActions actions, CollaborationRepository reviews,com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts,CollaborationDeletion deletion,CollaborationWatchers watchers){this.queue=queue;this.actions=actions;this.reviews=reviews;this.accounts=accounts;this.deletion=deletion;this.watchers=watchers;}
+    PersonalCollaborationController(PersonalCollaborationQueue queue, PersonalCollaborationActions actions, CollaborationRepository reviews,com.nextaicommerce.platform.web.WorkspaceAccessRepository accounts,CollaborationDeletion deletion,CollaborationWatchers watchers,CollaborationPriorities priorities){this.queue=queue;this.actions=actions;this.reviews=reviews;this.accounts=accounts;this.deletion=deletion;this.watchers=watchers;this.priorities=priorities;}
     @GetMapping(value="/app/collaboration",params={"!view","!threadId","!entityType","!subjectType","!subjectKey"})
     String personal(Authentication auth,HttpSession session,Model model){
         PageController.addTenantModel(session,model); PageController.addAccessModel(auth,model);
@@ -30,13 +32,17 @@ class PersonalCollaborationController {
         return "personal-collaboration";
     }
     private boolean staff(Authentication auth){return auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_PLATFORM_ADMIN"));}
+    ResponseEntity<?> data(String q,String scope,Authentication auth){return data(q,scope,null,null,null,auth);}
     @GetMapping("/app/collaboration/personal/data") @ResponseBody
-    ResponseEntity<?> data(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="ASSIGNED") String scope,Authentication auth){
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(presentation(queue.view(auth.getName(),staff(auth),scope,q),auth));
+    ResponseEntity<?> data(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="ASSIGNED") String scope,@RequestParam(required=false) UUID priorityUser,@RequestParam(required=false) UUID priorityAccount,@RequestParam(required=false) UUID priorityStore,Authentication auth){
+        if(priorities==null)return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(presentation(queue.view(auth.getName(),staff(auth),scope,q),auth));
+        var view=priorities.view(auth.getName(),staff(auth),scope,q,priorityUser,priorityAccount,priorityStore);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(presentation(view.page(),auth,view.priority()));
     }
     record Presentation(java.util.List<PersonalCollaborationQueue.Row> rows,long revision,
-            java.util.Map<UUID,CollaborationRepository.Review> reviews,java.util.Map<UUID,String> pictures,java.util.Map<String,java.util.List<String>> closedGroups,java.util.Map<String,java.time.Instant> dates,java.util.List<CollaborationCompletionWindow> windows,java.util.Set<UUID> editableAccounts,java.util.Map<String,java.util.List<CollaborationPerson>> peopleByCard,java.util.Set<UUID> deletableReviews,java.util.Map<String,CollaborationWatchers.Loop> loopByCard,java.util.Map<String,CollaborationRepository.Indicators> indicatorsByCard) {}
-    private Presentation presentation(PersonalCollaborationQueue.Page page,Authentication auth){
+            java.util.Map<UUID,CollaborationRepository.Review> reviews,java.util.Map<UUID,String> pictures,java.util.Map<String,java.util.List<String>> closedGroups,java.util.Map<String,java.time.Instant> dates,java.util.List<CollaborationCompletionWindow> windows,java.util.Set<UUID> editableAccounts,java.util.Map<String,java.util.List<CollaborationPerson>> peopleByCard,java.util.Set<UUID> deletableReviews,java.util.Map<String,CollaborationWatchers.Loop> loopByCard,java.util.Map<String,CollaborationRepository.Indicators> indicatorsByCard,CollaborationPriorities.Priority priority) {}
+    private Presentation presentation(PersonalCollaborationQueue.Page page,Authentication auth){return presentation(page,auth,null);}
+    private Presentation presentation(PersonalCollaborationQueue.Page page,Authentication auth,CollaborationPriorities.Priority priority){
         var details=new java.util.LinkedHashMap<UUID,CollaborationRepository.Review>();
         var pictures=new java.util.HashMap<UUID,String>();
         var grouped=new java.util.HashMap<UUID,java.util.List<CollaborationRepository.Review>>();
@@ -84,7 +90,7 @@ class PersonalCollaborationController {
                 .map(r->r.card().key().type()+r.card().key().id()).toList();
             if(!ids.isEmpty())buckets.put(window.key(),ids);
         }
-        var editable=page.rows().stream().map(r->r.card().account()).filter(java.util.Objects::nonNull).distinct()
+        var editable=accounts.listAccountOptions(auth.getName(),staff(auth)).stream().map(com.nextaicommerce.platform.web.WorkspaceAccessRepository.AccountOption::id)
             .filter(id->accounts.canOperateAccount(id,auth.getName())).collect(java.util.stream.Collectors.toSet());
         var deletable=new java.util.HashSet<UUID>();
         if(deletion!=null)grouped.forEach((account,items)->{
@@ -115,7 +121,7 @@ class PersonalCollaborationController {
                 }
             }
         });
-        return new Presentation(page.rows(),page.revision(),details,pictures,buckets,dates,windows,editable,people,deletable,loops,indicators);
+        return new Presentation(page.rows(),page.revision(),details,pictures,buckets,dates,windows,editable,people,deletable,loops,indicators,priority);
     }
     @GetMapping("/app/collaboration/personal/tasks/{id}/account-logo") @ResponseBody
     ResponseEntity<byte[]> taskLogo(@PathVariable UUID id,Authentication auth){
@@ -125,11 +131,14 @@ class PersonalCollaborationController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(logo.contentType())).header("X-Content-Type-Options","nosniff").body(logo.bytes());
     }
 
+    ResponseEntity<?> position(String type,UUID id,String targetType,UUID target,long revision,String placement,Authentication auth){return position(type,id,targetType,target,revision,placement,"ASSIGNED",null,null,null,null,null,auth);}
     @PostMapping("/app/collaboration/personal/position") @ResponseBody
     ResponseEntity<?> position(@RequestParam String type,@RequestParam UUID id,@RequestParam String targetType,
-            @RequestParam UUID target,@RequestParam long revision,@RequestParam(defaultValue="BEFORE") String placement,Authentication auth){
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(presentation(queue.load(auth.getName(),staff(auth),
-                new PersonalCollaborationQueue.Key(type,id),new PersonalCollaborationQueue.Key(targetType,target),revision,"AFTER".equals(placement)),auth));
+            @RequestParam UUID target,@RequestParam(defaultValue="0") long revision,@RequestParam(defaultValue="BEFORE") String placement,
+            @RequestParam(defaultValue="ASSIGNED") String scope,@RequestParam(required=false) UUID priorityUser,@RequestParam(required=false) UUID priorityToken,@RequestParam(required=false) UUID priorityAccount,@RequestParam(required=false) UUID priorityStore,@RequestParam(required=false) java.util.List<UUID> priorityReviews,Authentication auth){
+        if(priorities==null)return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(presentation(queue.load(auth.getName(),staff(auth),new PersonalCollaborationQueue.Key(type,id),new PersonalCollaborationQueue.Key(targetType,target),revision,"AFTER".equals(placement)),auth));
+        var view=priorities.move(auth.getName(),staff(auth),scope,priorityUser,new PersonalCollaborationQueue.Key(type,id),new PersonalCollaborationQueue.Key(targetType,target),revision,priorityToken,"AFTER".equals(placement),priorityAccount,priorityStore,priorityReviews);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(presentation(view.page(),auth,view.priority()));
     }
     @PostMapping("/app/collaboration/personal/open-source")
     String source(@RequestParam UUID id,@RequestParam String returnTo,Authentication auth,HttpSession session){

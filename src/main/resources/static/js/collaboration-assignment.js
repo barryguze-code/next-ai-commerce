@@ -91,6 +91,10 @@
  window.addEventListener('resize',position);document.addEventListener('scroll',event=>{if(!panel.contains(event.target))position();},true);
  panel.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!busy){close();trigger?.focus({preventScroll:true});}}});
  panel.addEventListener('toggle',()=>{if(!isOpen()){trigger?.setAttribute('aria-expanded','false');if(mode!=='custom')window.dispatchEvent(new Event('collaboration-people-closed'));}});
- panel.querySelector('[data-close-assignment]').onclick=()=>{close();trigger?.focus({preventScroll:true});};
+ panel.querySelector('[data-close-assignment]').onclick=async()=>{
+  if(busy)return;
+  if(custom?.onDone){busy=true;render();try{await custom.onDone([...state.selected]);}catch(ex){error.textContent=ex.message;error.hidden=false;busy=false;render();return;}busy=false;}
+  close();trigger?.focus({preventScroll:true});
+ };
  panel.querySelector('[data-unassign-all]').onclick=()=>{if(!loading)save(custom?.resetSelection||[]);};search.oninput=filter;form.onsubmit=event=>event.preventDefault();
 })();
