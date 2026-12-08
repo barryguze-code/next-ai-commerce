@@ -17,8 +17,7 @@
     const type=root.querySelector('#personal-type');let appliedType=Array.isArray(filters.type)?filters.type:filters.type?[filters.type]:[];const applyType=values=>{for(const o of type.options)o.selected=values.includes(o.value);type.dispatchEvent(new Event('platform-choice-sync'));};applyType(appliedType);
     let store=filters.store||'';
     const workspaceKey=(root.dataset.workspaceAccount||'')+'|'+(root.dataset.workspaceStore||'');
-    const workspaceChanged=root.dataset.workspaceAccount&&filters.workspace!==workspaceKey;
-    if(workspaceChanged){account.value=root.dataset.workspaceAccount;store=root.dataset.workspaceStore||'';}
+    if(root.dataset.workspaceAccount){account.value=root.dataset.workspaceAccount;store=root.dataset.workspaceStore||'';}
     let legacyAccountScope=Array.isArray(filters.accounts)&&JSON.stringify(filters.accounts)!==JSON.stringify(account.value?[account.value]:[]);
     const accountFilter=root.querySelector('#personal-accounts'),selectedAccounts=new Set(account.value?[account.value]:[]);
     const allowedAccounts=new Map();root.querySelectorAll('[data-collaboration-account]:not([data-collaboration-store])').forEach(b=>{if(b.dataset.collaborationAccount)allowedAccounts.set(b.dataset.collaborationAccount,b.dataset.name||b.textContent.trim());});
@@ -65,6 +64,7 @@
             (page.priority.editableKeys||[]).includes(key.type+key.id);
     }
     function render() {
+        placeScopeToggle();
         presentPeopleFilters();
         const filterCount=appliedType.length+selectedAssignees.size+selectedParticipants.size;let badge=filterControl.querySelector(':scope>summary .table-filter-count');if(!badge){badge=document.createElement('span');badge.className='table-filter-count';filterControl.querySelector(':scope>summary').append(badge);}badge.textContent=String(filterCount);badge.hidden=!filterCount;filterControl.querySelector(':scope>summary').setAttribute('aria-label',filterCount?'Filters, '+filterCount+' applied':'Filters');
         let summary=root.querySelector('.personal-applied-filter-summary');if(!summary){summary=document.createElement('span');summary.className='personal-applied-filter-summary table-applied-filter-summary';filterControl.after(summary);}summary.textContent=[appliedType.length?[...type.options].filter(o=>appliedType.includes(o.value)).map(o=>o.textContent).join(', '):'',selectedAssignees.size?selectedAssignees.size+' assigned users':'',selectedParticipants.size?selectedParticipants.size+' participants':''].filter(Boolean).join(' · ');summary.hidden=!summary.textContent.trim();
@@ -469,11 +469,31 @@
         expanded[groupKey]=true;extent[groupKey]=Math.max(extent[groupKey]||0,Math.ceil((groupIndex+1)/count)*count-count);
         save();render();
     }
+    let returnScope=null;
+    const scopeToggle=root.querySelector('.personal-scope-toggle');
+    function placeScopeToggle(){
+        const selected=root.querySelector('[data-personal-scope="'+scope+'"]');
+        root.querySelectorAll('.personal-scope-paired').forEach(tab=>{if(tab!==selected)tab.classList.remove('personal-scope-paired');});
+        if(scopeToggle&&selected){if(!selected.classList.contains('personal-scope-paired'))selected.classList.add('personal-scope-paired');if(scopeToggle.nextElementSibling!==selected)selected.before(scopeToggle);}
+    }
     function scopeIdentity(button){
         if(!button)return;
         const all=!account.value,summary=root.querySelector('.context-switcher');
         root.querySelector('#collaboration-scope-label').textContent=button.dataset.name;
-        const visibleScope=root.querySelector('.personal-scope-caption');if(visibleScope)visibleScope.textContent=account.value?(store?(allowedAccounts.get(account.value)||'Account')+' · '+button.dataset.name:(allowedAccounts.get(account.value)||button.dataset.name)+' · All stores'):'All accounts';
+        if(account.value)returnScope=button;
+        if(scopeToggle){
+            const pressed=Boolean(account.value),name=pressed?(allowedAccounts.get(account.value)||'Account')+' · '+(store?button.dataset.name:'All stores'):'All accessible accounts';
+            const destination=returnScope?(allowedAccounts.get(returnScope.dataset.collaborationAccount)||'Account')+' · '+(returnScope.dataset.collaborationStore?returnScope.dataset.name:'All stores'):'';
+            scopeToggle.hidden=allowedAccounts.size<2||!returnScope;
+            scopeToggle.setAttribute('aria-pressed',String(pressed));
+            scopeToggle.title=name+' — '+(pressed?'Show all accessible accounts':'Return to '+destination);
+            scopeToggle.setAttribute('aria-label',scopeToggle.title);
+            const picture=scopeToggle.querySelector('img'),initials=scopeToggle.querySelector('.personal-scope-initials');
+            picture.hidden=pressed&&!button.dataset.logo;initials.hidden=!picture.hidden;
+            initials.textContent=button.dataset.initials||(allowedAccounts.get(account.value)||'Account').split(/\s+/).map(p=>p[0]).slice(0,2).join('');
+            picture.onerror=()=>{picture.hidden=true;initials.hidden=false;};
+            if(!picture.hidden)picture.src=pressed?button.dataset.logo:'/images/next-ai-mark-transparent.png';else picture.removeAttribute('src');
+        }
         root.querySelector('#collaboration-scope-caption').textContent=store?[button.dataset.countryFlag,button.dataset.marketplaceLabel].filter(Boolean).join(' '):all?'All accessible accounts':'All stores · Account overview';
         const logo=summary?.querySelector('.context-brand-logo'),fallback=summary?.querySelector('[data-collaboration-scope-initials]');
         if(logo){logo.hidden=!all&&!button.dataset.logo;if(all||button.dataset.logo)logo.src=all?'/images/next-ai-mark-transparent.png':button.dataset.logo;else logo.removeAttribute('src');}
@@ -564,21 +584,25 @@
     filterDraft.mountFooter(filterPanel,{close:()=>{filterControl.open=false;}});
     filterControl.addEventListener('toggle',()=>{if(filterControl.open)filterDraft.open();else filterDraft.discard();});
     type.onchange=()=>{draftPeople.type=[...type.selectedOptions].map(o=>o.value);filterDraft.update(draftPeople);};
-    root.querySelectorAll('[data-collaboration-account]').forEach(button=>{
-        button.onclick=async event=>{
-            if(busy){event.preventDefault();return;}
-            if(!button.closest('form'))event.preventDefault();
+    async function changeScope(button,opener){
+        if(busy||pointerDrag||!button||!root.contains(button))return;
             account.value=button.dataset.collaborationAccount;selectedAccounts.clear();if(account.value)selectedAccounts.add(account.value);store=button.dataset.collaborationStore||'';
-            const picker=button.closest('details');picker.open=false;
+            const picker=button.closest('details');if(picker)picker.open=false;
             scopeIdentity(button);
-            root.dataset.filterAccount=account.value;root.dataset.filterStore=store;save();picker.querySelector('summary').focus();
+            root.dataset.filterAccount=account.value;root.dataset.filterStore=store;save();(opener||picker?.querySelector('summary'))?.focus();
             const ticket=++peopleFilterRequest,stamp=peopleScopeStamp(),columns=root.querySelector('#personal-columns');columns.hidden=true;status.textContent='Loading conversations…';
             try{
                 if(selectedAssignees.size||selectedParticipants.size){const choices=await readFilterPeople();if(ticket!==peopleFilterRequest||stamp!==peopleScopeStamp())return;const available=new Set(choices.map(p=>p.id));let changed=false;for(const selection of [selectedAssignees,selectedParticipants])for(const id of selection)if(choices.directoryComplete&&!available.has(id)){selection.delete(id);changed=true;}if(changed)scopePeopleNotice='People filters updated for this scope.';}
                 if(ticket!==peopleFilterRequest)return;save();await load();if(ticket===peopleFilterRequest)columns.hidden=false;
             }catch{if(ticket===peopleFilterRequest)status.textContent='This scope could not be loaded. Please refresh or choose another scope.';}
-        };
+    }
+    root.querySelectorAll('[data-collaboration-account]').forEach(button=>{
+        button.onclick=event=>{event.preventDefault();changeScope(button);};
     });
+    if(scopeToggle)scopeToggle.onclick=()=>{
+        const next=account.value?root.querySelector('[data-collaboration-account=""]'):returnScope;
+        changeScope(next,scopeToggle);
+    };
     const selectedScope=[...root.querySelectorAll('[data-collaboration-account]')].find(b=>b.dataset.collaborationAccount===account.value&&(b.dataset.collaborationStore||'')===store);
     if(selectedScope)scopeIdentity(selectedScope);
     else {account.value='';store='';scopeIdentity(root.querySelector('[data-collaboration-account=""]'));}
@@ -655,10 +679,11 @@
     root.querySelectorAll('[data-personal-scope]').forEach(tab=>{
         tab.onclick=event=>{event.preventDefault();if(busy)return;scope=tab.dataset.personalScope;save();
             root.querySelectorAll('[data-personal-scope]').forEach(t=>{t.classList.toggle('active',t===tab);if(t===tab)t.setAttribute('aria-current','page');else t.removeAttribute('aria-current');});
-            load().catch(()=>status.textContent='This view could not be loaded.');};
+            placeScopeToggle();load().catch(()=>status.textContent='This view could not be loaded.');};
         tab.classList.toggle('active',tab.dataset.personalScope===scope);
         if(tab.dataset.personalScope===scope)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
     });
+    placeScopeToggle();
     let refreshPending=false,refreshQueued=false;
     function refreshVisibleQueue(event){
         if(refreshPending){if(event?.type==='personal-collaboration-updated')refreshQueued=true;return;}

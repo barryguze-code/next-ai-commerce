@@ -27,7 +27,7 @@
    const card=root.querySelector(':scope>.data-card'),toolbar=card?.querySelector(':scope>.table-standard-toolbar');if(!card||!toolbar)return;card.classList.add('header-pilot-card');
    if(!copy.querySelector('.page-intro')){const intro=document.createElement('p');intro.className='page-intro';intro.textContent='Conversations, tasks, and private notes in one workspace.';copy.append(intro);}
    const old=card.querySelector(':scope>.card-toolbar'),tools=toolbar.querySelector(':scope>.table-widget-tools');
-   if(tools&&old){move(old.querySelector('[data-new-task]'),tools,tools.firstElementChild);move(old.querySelector('.personal-scope-caption'),toolbar);const tabs=old.querySelector('.collaboration-view-tabs');if(tabs)tools.insertBefore(tabs,tools.querySelector('.table-filter-control'));old.remove();}
+   if(tools&&old){move(old.querySelector('[data-new-task]'),tools,tools.firstElementChild);const tabs=old.querySelector('.collaboration-view-tabs');if(tabs)tools.insertBefore(tabs,tools.querySelector('.table-filter-control'));old.remove();}
    const count=card.querySelector('.personal-initial-count');if(count&&count.parentElement!==toolbar){const search=toolbar.querySelector('.table-standard-search');search?.after(count);}
    window.NextAiTableWidget?.presentControlRow(toolbar);
    if(tools&&window.NextAiTableDataTools?.presentCommands){
@@ -35,7 +35,6 @@
     window.NextAiTableDataTools.presentCommands(card,toolbar,tools,toolbar.querySelector('input[type=search]'));
    }
    metadata();window.NextAiTableComposition?.placeCommands(card);
-   move(card.querySelector('.personal-scope-caption'),card.querySelector('.table-header-tabs'));
   }
   for(const target of root.querySelectorAll('.table-shortcut-target')){
    target.setAttribute('aria-label','Edit action shortcuts');target.dataset.tooltip='Edit action shortcuts';
