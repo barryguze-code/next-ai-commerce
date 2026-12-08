@@ -3,7 +3,7 @@
   <form method="post" th:action="@{/app/collaboration/reviews/placeholder/assignees}">
     <header><strong data-assignment-title>Assigned to</strong><button type="button" data-unassign-all>Clear all</button></header>
     <input type="search" placeholder="Find teammate" aria-label="Find teammate to assign">
-    <div class="assignment-people"><label th:each="person:${members}"><input type="checkbox" name="people" th:value="${person.id}" th:attr="data-email=${person.email}"><span th:text="${person.name}"></span></label></div>
+    <div class="assignment-people"></div>
     <p data-assignment-error role="status" hidden></p><footer><button type="button" data-close-assignment>Done</button></footer>
   </form>
 </div>
