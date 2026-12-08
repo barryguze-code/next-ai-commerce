@@ -170,7 +170,7 @@ public class InventoryRepository {
         }
         public boolean informational(){return "AVAILABILITY_EVENT".equals(sourceType);}
         public String movementLabel(){
-            if(informational())return "Available stock reached zero";
+            if(informational())return "Out of stock · no available inventory";
             if("LOCATION_TRANSFER".equals(sourceType)&&notes!=null&&notes.startsWith("Location corrected"))return "Location corrected";
             if("PHYSICAL_COUNT".equals(sourceType)||isPhysicalCountNote())return "Physical count";
             if("ADJUSTMENT".equals(entryType)&&"ADJUSTMENT".equals(sourceType)&&quantity.signum()<0&&notes!=null){
@@ -1155,7 +1155,9 @@ public class InventoryRepository {
     public OutOfStockCoverage outOfStockCoverage(UUID tenantId,UUID itemId){
         jdbc.queryForObject("SELECT set_config('app.tenant_id',?,true)",String.class,tenantId.toString());
         return jdbc.queryForObject("""
-            SELECT (SELECT count(*) FROM inventory_out_of_stock_events WHERE tenant_id=? AND account_catalog_item_id=?),
+            SELECT (SELECT count(*) FROM inventory_out_of_stock_events event WHERE tenant_id=? AND account_catalog_item_id=?
+              AND NOT EXISTS(SELECT 1 FROM inventory_zero_episodes episode WHERE episode.tenant_id=event.tenant_id
+                AND episode.event_id=event.id AND episode.hidden)),
              (SELECT coverage_started_at FROM inventory_availability_state WHERE tenant_id=? AND account_catalog_item_id=?)
             """,(rs,n)->new OutOfStockCoverage(rs.getLong(1),rs.getTimestamp(2)==null?null:rs.getTimestamp(2).toInstant()),tenantId,itemId,tenantId,itemId);
     }
@@ -1165,7 +1167,7 @@ public class InventoryRepository {
         return jdbc.queryForObject("""
             SELECT count(*),count(*) FILTER (WHERE entry_type='RECEIPT'),
                    count(*) FILTER (WHERE entry_type='ADJUSTMENT')
-            FROM inventory_ledger_entries WHERE tenant_id=?
+            FROM inventory_ledger_entries WHERE tenant_id=? AND entry_type<>'RESERVATION_RELEASED'
             """,(rs,row)->new LedgerSummary(rs.getLong(1),rs.getLong(2),rs.getLong(3)),tenantId);
     }
 

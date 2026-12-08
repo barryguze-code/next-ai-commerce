@@ -57,10 +57,11 @@
    const product=row.dataset.pictureItem||form?.action.match(/products\/([^/]+)\/image/)?.[1];
    const url=global?'/app/platform/catalog/products/'+encodeURIComponent(global)+'/image':product?'/app/catalog/products/'+encodeURIComponent(product)+'/image':row.dataset.pictureId?'/app/catalog/record-pictures/'+row.dataset.pictureType+'/'+row.dataset.pictureId:null;
    if(product||global)holder.classList.add('product-thumbnail-slot');
-   if(url){
-    holder.dataset.standardPictureUrl=url;
-    if(!holder.querySelector('img')){const img=node('img');img.alt='';img.loading='lazy';img.decoding='async';img.src=row.dataset.image||url;img.onerror=()=>{img.hidden=true};img.onload=()=>holder.querySelectorAll('b').forEach(b=>b.hidden=true);holder.prepend(img)}
-    if(form||row.dataset.canEditPicture==='true'){
+   const readUrl=row.dataset.pictureReadUrl||url;
+   if(readUrl){
+    holder.dataset.standardPictureUrl=url||readUrl;
+    if(!holder.querySelector('img')){const img=node('img');img.alt='';img.loading='lazy';img.decoding='async';img.src=row.dataset.image||readUrl;img.onerror=()=>{img.hidden=true};img.onload=()=>holder.querySelectorAll('b').forEach(b=>b.hidden=true);holder.prepend(img)}
+    if(url&&(form||row.dataset.canEditPicture==='true')){
      if(form){form.addEventListener('click',e=>{if(e.target.closest('label'))e.preventDefault()});form.querySelectorAll('input[type=file]').forEach(el=>el.disabled=true);}
      if(form){form.querySelectorAll('i').forEach(el=>el.hidden=true)}
      const button=node('button','standard-picture-edit');button.type='button';button.setAttribute('aria-label','Edit picture');button.title='Edit picture';button.append(window.NextAiIcons.create('edit-image'));holder.append(button);holder.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();imageMenu(button,holder,url,Boolean(product||global))};button.onclick=e=>{e.stopPropagation();imageMenu(button,holder,url,Boolean(product||global))};

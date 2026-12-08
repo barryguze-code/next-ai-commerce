@@ -197,3 +197,8 @@ html[data-theme="dark"] #inventory-history-dialog.inventory-ledger-preview .hist
 #inventory-history-dialog.inventory-ledger-preview .ledger-related-identity .order-sku-copy{display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0;max-width:100%;padding:0}
 #inventory-history-dialog.inventory-ledger-preview .ledger-related-identity .order-sku-copy code{min-width:0;white-space:normal;overflow-wrap:anywhere}
 #inventory-history-dialog.inventory-ledger-preview .ledger-related-identity .order-sku-copy svg{display:block;flex:0 0 14px;width:14px;height:14px}
+
+#inventory-history-dialog.inventory-ledger-preview .history-movement.history-information{grid-template-columns:20px minmax(0,1fr);text-align:left}
+#inventory-history-dialog.inventory-ledger-preview .history-movement.history-information>div{grid-column:2;grid-row:1;text-align:left}
+#inventory-history-dialog.inventory-ledger-preview .history-information>.ledger-preview-source{grid-column:1;grid-row:1}
+#inventory-history-dialog.inventory-ledger-preview .history-information strong{color:var(--amber)}

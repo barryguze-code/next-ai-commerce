@@ -145,7 +145,7 @@ html[data-theme="dark"] #contextual-thread-dialog .thread-subject-editor input{b
 .assignment-choices{position:fixed;inset:auto;margin:0;width:270px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--white,#fff);color:var(--ink);box-shadow:0 10px 35px #172e4c26;font:inherit;font-size:.8rem}
 .assignment-choices header,.assignment-choices footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .assignment-choices header{margin-bottom:10px}.assignment-choices header strong{font-size:.8rem}
-.assignment-choices button{font:inherit;cursor:pointer;border:0;background:transparent;color:#2e6be6;padding:5px}
+.assignment-choices header button{font:inherit;cursor:pointer;border:0;background:transparent;color:#2e6be6;padding:5px}
 .assignment-choices input[type=search]{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:transparent;color:inherit}
 .assignment-choices>form{display:flex;flex-direction:column;min-height:0}.assignment-choices header,.assignment-choices footer,.assignment-choices input[type=search]{flex-shrink:0}.assignment-people{min-height:0;overflow:auto;overscroll-behavior:contain;margin:8px 0;flex:1 1 auto}
 .assignment-people label{display:flex;align-items:center;gap:9px;padding:9px 6px;border-radius:7px;cursor:pointer}.assignment-people label:hover{background:#2e6be610}.assignment-people label[hidden]{display:none}
@@ -184,3 +184,5 @@ html[data-theme="dark"] #contextual-thread-dialog .thread-subject-editor input{b
 #contextual-thread-dialog .conversation-empty{align-content:center;gap:12px;min-height:180px;padding:20px}
 #contextual-thread-dialog .conversation-empty>strong{font-size:14px;color:var(--ink)}
 #contextual-thread-dialog[data-general=true] .conversation-empty>span{display:none}
+
+.assignment-choices footer [data-close-assignment]{width:100%;justify-content:center}
