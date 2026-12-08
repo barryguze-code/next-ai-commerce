@@ -564,16 +564,32 @@
         return (!selectedAssignees.size||people.some(p=>p.assigned&&selectedAssignees.has(p.id)))&&
             (!selectedParticipants.size||people.some(p=>p.participant&&selectedParticipants.has(p.id)));
     }
+    let peopleFilterRequest=0;const filterPeople=new Map();
     function presentPeopleFilters(){
         for(const [role,key,title] of [['assigned','assignedUsers','Assigned to'],['participant','participantUsers','Participants']]){
             const field=root.querySelector('[data-people-filter="'+role+'"]');if(!field)continue;
             let button=field.querySelector('[data-people-choice]');
-            if(!button){field.replaceChildren();const legend=element('legend',title,field);legend.className='visually-hidden';button=element('button','',field);button.type='button';button.dataset.peopleChoice=role;button.className='people-choice-trigger personal-filter-choice';button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-expanded','false');}
-            button.textContent=title+' · '+draftPeople[key].length+' ⌄';button.setAttribute('aria-label','Filter by '+title.toLowerCase());
-            button.onclick=()=>{
-                const found=new Map();for(const values of Object.values(page.peopleByCard||{}))for(const person of values)if(person[role])found.set(person.id,person);
-                const choices=[...found.values()].sort((a,b)=>(a.displayName||'').localeCompare(b.displayName||''));
-                window.NextAiPeopleChoices?.open({trigger:button,title:'Filter by '+title.toLowerCase(),choices:choices.map(p=>({...p,name:p.displayName})),selected:draftPeople[key],onChange:selected=>{draftPeople[key]=selected;filterDraft.update(draftPeople);presentPeopleFilters();return {selected};}});
+            if(!button){button=element('button','',field);button.type='button';button.dataset.peopleChoice=role;button.className='people-choice-trigger personal-filter-choice';button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-expanded','false');}
+            button.disabled=false;
+            for(const people of Object.values(page.peopleByCard||{}))for(const person of people)if(!filterPeople.has(person.id))filterPeople.set(person.id,{...person,name:person.displayName||person.name});
+            const selected=draftPeople[key].map(id=>filterPeople.get(id)||{id,name:'Selected teammate'});
+            window.NextAiPeopleChoices?.paintTrigger(button,selected,title);
+            if(!selected.length){const icon=window.NextAiIcons?.create('action:assign')||document.createElement('img');if(!icon.getAttribute('src'))icon.src='/images/platform/actions/assign.svg';icon.alt='';icon.classList.add('personal-filter-person-icon');button.querySelector('.people-choice-chips')?.replaceChildren(icon);button.setAttribute('aria-label',title+': All');}
+            button.title=button.getAttribute('aria-label');
+            button.onclick=async()=>{
+                const ticket=++peopleFilterRequest,scope=JSON.stringify(draftPeople.accounts||[]),found=new Map();
+                for(const values of Object.values(page.peopleByCard||{}))for(const person of values)found.set(person.id,{...person,name:person.displayName});
+                const accounts=(draftPeople.accounts?.length?draftPeople.accounts:[...allowedAccounts.keys()]).filter(id=>(page.editableAccounts||[]).includes(id));
+                let feedback=field.querySelector('[data-people-filter-error]');if(feedback)feedback.remove();button.disabled=true;button.setAttribute('aria-busy','true');
+                try{
+                    const teams=await Promise.all(accounts.map(async id=>{const response=await fetch('/app/collaboration/personal/members?'+new URLSearchParams({account:id}),{headers:{Accept:'application/json'}});if(!response.ok)throw Error('People could not be loaded. Please try again.');const people=await response.json();if(!Array.isArray(people))throw Error('People could not be loaded. Please try again.');return people;}));
+                    if(ticket!==peopleFilterRequest||!filterControl.open||!button.isConnected||scope!==JSON.stringify(draftPeople.accounts||[]))return;
+                    for(const team of teams)for(const person of team)found.set(person.id,person);
+                    for(const person of found.values())filterPeople.set(person.id,person);
+                    const choices=[...found.values()].sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+                    window.NextAiPeopleChoices?.open({trigger:button,title:'Filter by '+title.toLowerCase(),clearLabel:'All people',choices,selected:draftPeople[key],onChange:selected=>{draftPeople[key]=selected;filterDraft.update(draftPeople);presentPeopleFilters();return {selected};}});
+                }catch(error){if(ticket===peopleFilterRequest&&filterControl.open){feedback=element('p',error.message,field);feedback.dataset.peopleFilterError='';feedback.setAttribute('role','alert');}}
+                finally{button.disabled=false;button.removeAttribute('aria-busy');}
             };
         }
     }

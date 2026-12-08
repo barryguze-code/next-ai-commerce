@@ -14,9 +14,9 @@
  function position(){
   if(!isOpen())return;if(!trigger?.isConnected){close();return;}
   const box=trigger.getBoundingClientRect(),margin=12,width=Math.min(270,innerWidth-2*margin);
-  panel.style.width=width+'px';panel.style.maxHeight=(innerHeight-2*margin)+'px';list.style.maxHeight='200px';
+  panel.style.width=width+'px';panel.style.maxHeight=(innerHeight-2*margin)+'px';form.style.maxHeight=Math.max(0,innerHeight-2*margin-26)+'px';list.style.maxHeight=Math.max(0,innerHeight-2*margin)+'px';
   const height=panel.getBoundingClientRect().height||panel.offsetHeight,below=innerHeight-box.bottom-margin-5,above=box.top-margin-5,down=below>=height||below>=above,space=Math.max(0,down?below:above);
-  const chrome=height-list.getBoundingClientRect().height;list.style.maxHeight=Math.max(0,Math.min(200,space-chrome))+'px';panel.style.maxHeight=space+'px';
+  const chrome=height-list.getBoundingClientRect().height;list.style.maxHeight=Math.max(0,space-chrome)+'px';panel.style.maxHeight=space+'px';form.style.maxHeight=Math.max(0,space-26)+'px';
   panel.style.left=Math.max(margin,Math.min(box.left,innerWidth-width-margin))+'px';panel.style.top=Math.max(margin,down?box.bottom+5:box.top-5-Math.min(height,space))+'px';
  }
  function showShell(target,title){

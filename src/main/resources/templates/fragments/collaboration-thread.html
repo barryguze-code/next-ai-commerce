@@ -15,7 +15,7 @@
       <button type="button" class="people-choice-trigger" data-thread-assignment aria-haspopup="dialog" aria-expanded="false"><span data-thread-assignees>Assigned to</span></button>
       <button type="button" class="secondary-button compact-button task-due-button" data-edit-due data-thread-due aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4M16 3v4M4 11h16"/></svg><span>Due date</span></button>
       <button class="conversation-close-button" type="submit" form="thread-conversation-reply" name="status" value="CLOSED" formnovalidate><img src="/images/platform/optimized32/collaboration-complete.png?v=20261109-icons32-1" alt="" width="24" height="24"><span>Close conversation</span></button>
-      <label data-thread-draft-date hidden>Due date<input type="date" aria-label="Task due date"></label><span data-thread-management-error role="status"></span>
+      <span data-thread-management-error role="status"></span>
     </div>
     <div class="thread-mode-switch" role="tablist" aria-label="Conversation visibility">
       <button type="button" role="tab" aria-selected="true" data-thread-tab="TEAM_CHAT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14v9H9l-4 4v-13Z"/></svg><span><strong>Collaborate</strong><small>Visible to permitted teammates</small></span></button>
@@ -26,13 +26,13 @@
       <form id="thread-conversation-start" method="post" enctype="multipart/form-data" th:action="@{/app/collaboration/reviews}" class="conversation-compose collaboration-composer" hidden>
         <input name="subjectType" type="hidden"><input name="subjectKey" type="hidden"><input name="subjectLabel" type="hidden"><input name="actionKind" value="CONVERSATION" type="hidden"><input name="title" type="hidden"><input name="messageType" value="TEAM_CHAT" type="hidden"><input name="contextSnapshot" type="hidden"><input name="parentUrl" type="hidden"><input name="returnTo" th:value="${returnTo}" type="hidden">
         <input type="hidden" name="timeZone" value="America/Los_Angeles">
-        <textarea data-collaboration-composer name="message" maxlength="4000" placeholder="Write a message… Type @ to mention a teammate"></textarea><div class="mention-menu" role="listbox" hidden></div>
+        <textarea data-collaboration-composer name="message" maxlength="4000" placeholder="Write a message…"></textarea><div class="mention-menu" role="listbox" hidden></div>
         <div class="thread-compose-tools"><label class="thread-attachment-button"><input type="file" name="attachments" multiple accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,.xls,.xlsx"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 12 5.5-5.5a3 3 0 014.2 4.2l-7.4 7.4a5 5 0 01-7.1-7.1l7.1-7.1"/></svg><span>Attach</span></label><small data-attachment-name>No files selected</small></div>
         <footer><small data-thread-composer-hint>Type @ to notify a teammate by email.</small><button class="primary-button compact-button" type="submit">Start conversation</button></footer>
       </form>
       <form id="thread-conversation-reply" method="post" enctype="multipart/form-data" th:action="@{/app/collaboration/reviews/placeholder/reply}" class="conversation-reply collaboration-composer" hidden>
         <input name="messageType" value="TEAM_CHAT" type="hidden"><input name="returnTo" th:value="${returnTo}" type="hidden">
-        <textarea data-collaboration-composer name="body" maxlength="4000" placeholder="Reply… Type @ to notify a teammate"></textarea><div class="mention-menu" role="listbox" hidden></div>
+        <textarea data-collaboration-composer name="body" maxlength="4000" placeholder="Write a message…"></textarea><div class="mention-menu" role="listbox" hidden></div>
         <div class="thread-compose-tools"><label class="thread-attachment-button"><input type="file" name="attachments" multiple accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,.xls,.xlsx"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 12 5.5-5.5a3 3 0 014.2 4.2l-7.4 7.4a5 5 0 01-7.1-7.1l7.1-7.1"/></svg><span>Attach</span></label><small data-attachment-name>No files selected</small></div>
         <footer><small data-thread-composer-hint>History stays with this record.</small><div class="conversation-buttons"><button class="primary-button compact-button" type="submit">Send</button></div></footer>
       </form>

@@ -118,10 +118,9 @@ html[data-theme=dark] .sidebar-huddle-menu,html[data-theme=dark] .sidebar-huddle
 #contextual-thread-dialog .thread-subject-editor button{flex:none;white-space:nowrap}
 html[data-theme="dark"] #contextual-thread-dialog .thread-subject-editor input{background:#101925;color:#e9eef5;border-color:#344458;caret-color:currentColor}
 #contextual-thread-dialog [data-thread-title-error]{color:var(--danger,#c93345);white-space:normal}
-#contextual-thread-dialog [data-thread-draft-date]{display:flex;align-items:center;gap:6px;font-size:.75rem}
-#contextual-thread-dialog[data-general=true] .conversation-empty{display:none}
-#contextual-thread-dialog[data-general=true] .thread-dialog-body{min-height:150px;grid-template-rows:auto}
-#contextual-thread-dialog[data-general=true] .conversation-list{min-height:0;flex:0}
+#contextual-thread-dialog[data-general=true] .conversation-empty{display:grid}
+#contextual-thread-dialog[data-general=true] .thread-dialog-body{min-height:min(430px,calc(100dvh - 270px));grid-template-rows:minmax(140px,1fr) auto}
+#contextual-thread-dialog[data-general=true] .conversation-list{min-height:0;overflow:auto}
 #contextual-thread-dialog #thread-new-account{font-size:.75rem}
 #contextual-thread-dialog [hidden]{display:none!important}
 
@@ -148,7 +147,7 @@ html[data-theme="dark"] #contextual-thread-dialog .thread-subject-editor input{b
 .assignment-choices header{margin-bottom:10px}.assignment-choices header strong{font-size:.8rem}
 .assignment-choices button{font:inherit;cursor:pointer;border:0;background:transparent;color:#2e6be6;padding:5px}
 .assignment-choices input[type=search]{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:transparent;color:inherit}
-.assignment-people{max-height:220px;overflow:auto;margin:8px 0}
+.assignment-choices>form{display:flex;flex-direction:column;min-height:0}.assignment-choices header,.assignment-choices footer,.assignment-choices input[type=search]{flex-shrink:0}.assignment-people{min-height:0;overflow:auto;overscroll-behavior:contain;margin:8px 0;flex:1 1 auto}
 .assignment-people label{display:flex;align-items:center;gap:9px;padding:9px 6px;border-radius:7px;cursor:pointer}.assignment-people label:hover{background:#2e6be610}.assignment-people label[hidden]{display:none}
 .assignment-people input{accent-color:#2e6be6;width:15px;height:15px}
 .assignment-choices footer{border-top:1px solid var(--line);padding-top:8px}
@@ -156,8 +155,8 @@ html[data-theme="dark"] #contextual-thread-dialog .thread-subject-editor input{b
 .assignment-choices [data-assignment-error]{color:#c43144;font-size:.72rem}
 
 .assignment-people .assignment-person-option{position:relative;display:flex;align-items:center;gap:9px;border:1px solid transparent;border-radius:9px;padding:7px;cursor:pointer}
-.assignment-people .assignment-person-option[data-selected=true]{border-color:var(--ui-action-line);background:var(--ui-action-soft)}
-.assignment-people .assignment-person-option:focus-within{outline:2px solid var(--blue);outline-offset:1px}
+.assignment-people .assignment-person-option[data-selected=true]{background:var(--ui-action-soft)}
+.assignment-people .assignment-person-option:has(input:focus-visible){outline:2px solid var(--blue);outline-offset:1px}
 .assignment-people .assignment-person-option>input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%)}
 .assignment-person-name{color:var(--ink);font-size:13px}
 
@@ -170,11 +169,18 @@ html[data-theme="dark"] #contextual-thread-dialog .thread-subject-editor input{b
 
 #contextual-thread-dialog .thread-status-line{margin-bottom:8px;min-height:18px}
 #contextual-thread-dialog .thread-subject-line{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;min-width:0}
-#contextual-thread-dialog .thread-subject-text{flex:1 1 240px;min-width:0;max-width:40ch}
+#contextual-thread-dialog .thread-subject-text{flex:1 1 200px;min-width:0;max-width:40ch}
 #contextual-thread-dialog .thread-subject-editor input{font-size:14px;font-weight:600;line-height:20px;min-height:40px;box-sizing:border-box;width:100%}
 #contextual-thread-dialog .thread-due-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%}
-#contextual-thread-dialog .thread-due-controls [data-thread-draft-date]{max-width:100%}
-#contextual-thread-dialog .thread-due-controls [data-thread-draft-date] input{min-width:0;max-width:100%}
-#contextual-thread-dialog #thread-account-logo{width:43px;height:43px;object-fit:contain;background:transparent;border:0}
-#contextual-thread-dialog[data-general=true] .thread-record{grid-template-columns:43px minmax(0,1fr);gap:12px}
+#contextual-thread-dialog #thread-account-logo{width:72px;height:72px;object-fit:contain;background:transparent;border:0;align-self:start}
+#contextual-thread-dialog[data-general=true] .thread-record{display:grid;grid-template-columns:72px minmax(0,1fr);gap:16px}
 #contextual-thread-dialog #thread-new-account{display:grid;gap:5px;max-width:40ch;margin-top:8px}
+
+/* Header controls share one bounded line; the transcript owns the free space. */
+#contextual-thread-dialog .thread-due-controls>[data-thread-assignment],#contextual-thread-dialog .thread-due-controls>[data-thread-due]{box-sizing:border-box;height:40px;min-height:40px}
+#contextual-thread-dialog .thread-due-controls>[data-thread-assignment]{padding:4px 8px}
+#contextual-thread-dialog .thread-management:not(:has(.conversation-close-button:not([hidden]))):not(:has([data-thread-management-error]:not(:empty))){display:none}
+#contextual-thread-dialog :is(.conversation-empty,.thread-feed-empty)>img{width:96px;height:96px;object-fit:contain}
+#contextual-thread-dialog .conversation-empty{align-content:center;gap:12px;min-height:180px;padding:20px}
+#contextual-thread-dialog .conversation-empty>strong{font-size:14px;color:var(--ink)}
+#contextual-thread-dialog[data-general=true] .conversation-empty>span{display:none}

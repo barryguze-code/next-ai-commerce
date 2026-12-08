@@ -87,7 +87,7 @@
     try{
       if(action==='assign')await assignMention(person,current);else if(!current.currentReview&&!globalScope()){const team=await ensureDraftAssignees(current);if(!team||!team.some(p=>p.id===person.id))throw Error('The account changed. Reopen the teammate list.');}
       if(state!==current||!dialog().open)return;
-      if(field.value===text&&field.selectionStart===token.end&&field.selectionEnd===end){const value=action==='assign'?(person.name||person.email):'@'+person.handle;field.setRangeText(value+(/^\s/.test(text.slice(token.end))?'':' '),token.start,token.end,'end');}
+      if(field.value===text&&field.selectionStart===token.end&&field.selectionEnd===end){const value='@'+person.handle;field.setRangeText(value+(/^\s/.test(text.slice(token.end))?'':' '),token.start,token.end,'end');if(action==='assign')window.NextAiComposerMentions?.mark(field,person.handle);field.dispatchEvent(new Event('input',{bubbles:true}));}
       closeMentionMenu(field);field.focus({preventScroll:true});
     }catch(ex){if(state===current){const error=$('[data-thread-management-error]');error.textContent=ex.message;field.focus({preventScroll:true});}}
     finally{current.mentionPicking=false;current.assignmentPending=false;buttons.forEach(b=>b.disabled=false);sends.forEach((b,i)=>b.disabled=prior[i]);}
@@ -110,7 +110,7 @@
       for(const action of ['notify',...(!globalScope()&&state.canCollaborate!==false?['assign']:[])]){const button=document.createElement('button');button.type='button';button.className='mention-action';button.dataset.mentionAction=action;button.id=menu.id+'-'+person.id+'-'+action;button.textContent=action==='assign'?'Assign':globalScope()?'Mention':'Notify';button.setAttribute('aria-label',button.textContent+' '+person.name);button.onmousedown=event=>event.preventDefault();button.onclick=event=>{event.preventDefault();chooseMention(field,person,action);};actions.append(button);}
       row.append(avatar,identity,actions);menu.append(row);
     }
-    menu.hidden=false;if(!menu.matches(':popover-open'))menu.showPopover();field.setAttribute('aria-expanded','true');field.removeAttribute('aria-activedescendant');positionMentionMenu(field,menu);
+    menu.hidden=false;if(!menu.matches(':popover-open'))menu.showPopover();field.setAttribute('aria-expanded','true');field.removeAttribute('aria-activedescendant');if(choices.length===1){const ready=menu.querySelector('[data-mention-action=assign]')||menu.querySelector('[data-mention-action=notify]');ready.classList.add('is-highlighted');field.setAttribute('aria-activedescendant',ready.id);}positionMentionMenu(field,menu);
   }
   function wireComposer(field){
     if(field.dataset.mentionReady)return;field.dataset.mentionReady='true';
@@ -123,7 +123,7 @@
       const rows=!menu.hidden?$$('.mention-person',menu):[],buttons=rows.flatMap(row=>$$('button:not(:disabled)',row));
       if(event.key==='Escape'&&!menu.hidden){event.preventDefault();event.stopPropagation();closeMentionMenu(field);return;}
       if(!rows.length||!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Enter'].includes(event.key))return;event.preventDefault();
-      const active=buttons.find(b=>b.classList.contains('is-highlighted'));let rowIndex=active?rows.indexOf(active.closest('.mention-person')):-1,action=active?.dataset.mentionAction||'notify';
+      const active=buttons.find(b=>b.classList.contains('is-highlighted'));let rowIndex=active?rows.indexOf(active.closest('.mention-person')):-1,action=active?.dataset.mentionAction||(!globalScope()&&state.canCollaborate!==false?'assign':'notify');
       if(event.key==='Enter'){active?.click();return;}
       if(['ArrowDown','ArrowUp'].includes(event.key))rowIndex=event.key==='ArrowUp'?(rowIndex<=0?rows.length-1:rowIndex-1):(rowIndex+1)%rows.length;
       else{if(rowIndex<0)rowIndex=0;action=event.key==='ArrowRight'?'assign':'notify';}
@@ -146,7 +146,7 @@
   function renderAttachments(attachments){if(!attachments?.length)return '';return '<div class="thread-attachments">'+attachments.map(file=>'<a href="'+api('/attachments/')+encodeURIComponent(file.id)+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 12 5.5-5.5a3 3 0 014.2 4.2l-7.4 7.4a5 5 0 01-7.1-7.1l7.1-7.1"/></svg><span><strong>'+escape(file.fileName)+'</strong><small>'+escape(formatBytes(file.sizeBytes))+'</small></span></a>').join('')+'</div>';}
   function renderMessages(conversation,showBack){
     const review=conversation.review,messages=conversation.messages||[],privateMode=conversation.messageType==='PRIVATE_NOTE';
-    const empty='<div class="thread-feed-empty"><strong>'+(privateMode?'No private notes yet':'No team messages yet')+'</strong><span>'+(privateMode?'Only you will be able to read notes added here.':'Send the first team reply in this thread.')+'</span></div>';
+    const empty='<div class="thread-feed-empty"><img src="/images/platform/chat-empty.png" alt=""><strong>'+(privateMode?'No private notes yet':'No team messages yet')+'</strong><span>'+(privateMode?'Only you will be able to read notes added here.':'Send the first team reply in this thread.')+'</span></div>';
     return (showBack?'<button class="conversation-back" type="button" data-conversation-back>‹ All conversations for this record</button>':'')+
       (privateMode?'<div class="private-note-safety"><svg viewBox="0 0 24 24"><rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 016 0v3"/></svg><span><strong>Private to you</strong><small>Only you can see these notes.</small></span></div>':'')+
       (messages.length?'<section class="conversation-thread"><div class="conversation-thread-meta"><span>Started '+escape(formatDate(review.createdAt))+' by '+escape(review.requester)+'</span><span>'+escape(review.participants||review.requester)+'</span></div><div class="conversation-messages">'+messages.map(message=>'<article><div class="conversation-avatar">'+escape((message.senderName||message.authorEmail||'?').charAt(0).toUpperCase())+'</div><div><header><strong>'+escape(message.senderName||message.authorEmail)+'</strong><time>'+escape(formatDate(message.createdAt))+'</time></header><p>'+formattedBody(message.body)+'</p>'+renderAttachments(message.attachments)+'</div></article>').join('')+'</div></section>':empty);
@@ -161,7 +161,7 @@
     const audience=$('[data-thread-tab=TEAM_CHAT] small',dialog());if(audience)audience.textContent=globalScope()?'Shared with platform administrators across accounts.':'Visible to permitted teammates';if(elements.start){const form=elements.start;form.elements.subjectType.value=state.type;form.elements.subjectKey.value=state.key;form.elements.subjectLabel.value=state.label;form.elements.title.value=state.draftTitle??state.label;form.elements.messageType.value=state.messageType;form.elements.contextSnapshot.value=snapshot;form.elements.parentUrl.value=state.parentUrl||location.pathname+location.search;if(form.elements.returnTo)form.elements.returnTo.value=location.pathname+location.search;}
     if(elements.reply)elements.reply.elements.messageType.value=state.messageType;
     const modes=$('.thread-mode-switch',dialog());if(modes&&state.general)modes.hidden=true;
-    $$('.collaboration-composer textarea',elements.dialog).forEach(field=>{field.placeholder=state.messageType==='PRIVATE_NOTE'?'Write a private note…':'Write a message… Type @ to mention a teammate';});
+    $$('.collaboration-composer textarea',elements.dialog).forEach(field=>{field.placeholder=state.messageType==='PRIVATE_NOTE'?'Write a private note…':'Write a message…';});
     $$('[data-thread-composer-hint]',elements.dialog).forEach(hint=>hint.textContent=globalScope()?'Shared with platform administrators across accounts. Email notifications are off.':state.messageType==='PRIVATE_NOTE'?'Visible only to your signed-in account.':'Type @ to notify a teammate by email.');
   }
   async function sendGlobal(form,submitter){
@@ -176,7 +176,7 @@
     const data=new FormData(form);if(creating){current.draftRequestId||=crypto.randomUUID();data.set('requestId',current.draftRequestId);}if(closure){data.set('closeReason',closure.reason);if(closure.notes)data.set('body',closure.notes);}if(submitter?.name==='status')data.set('status',submitter.value);
     const locked=creating?[...form.querySelectorAll('textarea,input[type=file]')].map(input=>({input,disabled:input.disabled})):[];locked.forEach(({input})=>input.disabled=true);
     const url=submitter?.name==='reopen'?api('/reviews/'+encodeURIComponent(submitter.value)+'/reopen'):form.action;
-    try{const response=await fetch(url,{method:'POST',body:data,headers:{Accept:'application/json'}});const result=await response.json().catch(()=>({}));if(!response.ok||response.redirected||typeof result.reviewId!=='string')throw Error(result.error||'The shared discussion could not be saved.');if(state!==current||state.currentReviewId!==reviewId||state.messageType!==mode)return;if(field.value===sentText)field.value='';if(fileInput&&[...fileInput.files].every((f,i)=>f===sentFiles[i])&&fileInput.files.length===sentFiles.length)fileInput.value='';feedback.textContent='';if(completing){dialog().close();window.dispatchEvent(new Event('personal-collaboration-updated'));return;}if(creating){current.currentReviewId=result.reviewId;form.hidden=true;}const refreshed=await loadConversation(result.reviewId,state.showBack,true);if(refreshed===false&&state===current&&state.currentReviewId===result.reviewId&&state.messageType===mode){if(creating){const notice=document.createElement('div');notice.className='history-error';notice.setAttribute('role','status');notice.append(document.createTextNode('Conversation saved. Its messages could not be loaded. '));const retry=document.createElement('button');retry.type='button';retry.className='secondary-button compact-button';retry.textContent='Retry';retry.onclick=async()=>{if(state!==current||state.currentReviewId!==result.reviewId||state.messageType!==mode)return;retry.disabled=true;const loaded=await loadConversation(result.reviewId,state.showBack,true);if(loaded===false&&retry.isConnected)retry.disabled=false;};notice.append(retry);view().list.replaceChildren(notice);}else feedback.textContent='Reply saved. Refresh to see it in the conversation.';}if(state!==current)return;await markRecordConversationActive(current.type,current.key);if(!globalScope())window.dispatchEvent(new Event('personal-collaboration-updated'));}
+    try{const response=await fetch(url,{method:'POST',body:data,headers:{Accept:'application/json'}});const result=await response.json().catch(()=>({}));if(!response.ok||response.redirected||typeof result.reviewId!=='string')throw Error(result.error||'The shared discussion could not be saved.');if(state!==current||state.currentReviewId!==reviewId||state.messageType!==mode)return;if(field.value===sentText){field.value='';window.NextAiComposerMentions?.clear(field);field.dispatchEvent(new Event('input',{bubbles:true}));}if(fileInput&&[...fileInput.files].every((f,i)=>f===sentFiles[i])&&fileInput.files.length===sentFiles.length)fileInput.value='';feedback.textContent='';if(completing){dialog().close();window.dispatchEvent(new Event('personal-collaboration-updated'));return;}if(creating){current.currentReviewId=result.reviewId;form.hidden=true;}const refreshed=await loadConversation(result.reviewId,state.showBack,true);if(refreshed===false&&state===current&&state.currentReviewId===result.reviewId&&state.messageType===mode){if(creating){const notice=document.createElement('div');notice.className='history-error';notice.setAttribute('role','status');notice.append(document.createTextNode('Conversation saved. Its messages could not be loaded. '));const retry=document.createElement('button');retry.type='button';retry.className='secondary-button compact-button';retry.textContent='Retry';retry.onclick=async()=>{if(state!==current||state.currentReviewId!==result.reviewId||state.messageType!==mode)return;retry.disabled=true;const loaded=await loadConversation(result.reviewId,state.showBack,true);if(loaded===false&&retry.isConnected)retry.disabled=false;};notice.append(retry);view().list.replaceChildren(notice);}else feedback.textContent='Reply saved. Refresh to see it in the conversation.';}if(state!==current)return;await markRecordConversationActive(current.type,current.key);if(!globalScope())window.dispatchEvent(new Event('personal-collaboration-updated'));}
     catch(error){if(state===current&&state.currentReviewId===reviewId&&state.messageType===mode)feedback.textContent=error.message;}finally{delete form.dataset.saving;locked.forEach(({input,disabled})=>input.disabled=disabled);if(send)send.disabled=false;if(completing)submitter.disabled=false;}
   }
   function subjectText(review){return review.title==='Conversation about '+review.subjectLabel?review.subjectLabel:review.title||review.subjectLabel;}
@@ -217,7 +217,7 @@
   }
   function prepareDuePlacement(){
     const editor=$('.thread-subject-editor'),heading=$('.thread-subject-heading');let line=$('.thread-subject-line');
-    if(!line){line=document.createElement('div');line.className='thread-subject-line';const text=document.createElement('div');text.className='thread-subject-text';heading.before(line);text.append(heading,editor);line.append(text);const due=document.createElement('div');due.className='thread-due-controls';due.append($('[data-thread-due]'),$('[data-thread-draft-date]'));line.append(due);}
+    if(!line){line=document.createElement('div');line.className='thread-subject-line';const text=document.createElement('div');text.className='thread-subject-text';heading.before(line);text.append(heading,editor);line.append(text);const due=document.createElement('div');due.className='thread-due-controls';due.append($('[data-thread-due]'),assignmentButton());line.append(due);}
     return $('.thread-due-controls');
   }
   async function renderDraftManagement(){
@@ -234,8 +234,10 @@
         paintDraftAssignment(current,team);return {selected:current.draftPeople};
       }});
     };
-    const due=$('[data-thread-due]'),date=$('[data-thread-draft-date]');delete due.dataset.reviewId;delete due.dataset.dueUrl;date.hidden=true;date.querySelector('input').value=current.draftDue||'';
-    due.querySelector('span').textContent=current.draftDue?'Due '+current.draftDue:'Due date';due.onclick=()=>{date.hidden=!date.hidden;due.setAttribute('aria-expanded',String(!date.hidden));if(!date.hidden)date.querySelector('input').focus();};date.querySelector('input').onchange=event=>{current.draftDue=event.target.value;due.querySelector('span').textContent=current.draftDue?'Due '+current.draftDue:'Due date';date.hidden=true;due.setAttribute('aria-expanded','false');};
+    const due=$('[data-thread-due]');delete due.dataset.reviewId;delete due.dataset.dueUrl;
+    const dateLabel=value=>value?value.slice(5,7)+'/'+value.slice(8,10)+'/'+value.slice(2,4):'Due date';
+    due.querySelector('span').textContent=dateLabel(current.draftDue);due.setAttribute('aria-expanded','false');due.classList.remove('is-overdue');
+    due.onclick=()=>window.CollaborationTaskDates?.openDraft(due,{value:current.draftDue||'',onSelect:value=>{if(state!==current||current.currentReview)return;current.draftDue=value;due.querySelector('span').textContent=dateLabel(value);}});
     const team=await ensureDraftAssignees(current);if(!team||state!==current||generation!==draftMemberGeneration)return;
   }
   async function updateDraftAudience(){const current=state;if(current&&!current.currentReview)await ensureDraftAssignees(current);}
@@ -330,7 +332,7 @@
   };
   async function renderManagement(review){
     const root=$('#thread-management');if(!root)return;updateAssignment(review);const dueHost=prepareDuePlacement();
-    $('[data-thread-draft-date]').hidden=true;const close=$('.conversation-close-button',root);if(close)close.hidden=false;
+    const close=$('.conversation-close-button',root);if(close)close.hidden=false;
     const assigned=(review.assigneeEmail||'').toLowerCase().split(',').map(x=>x.trim()).includes((root.dataset.currentEmail||'').toLowerCase());
     const statusIcon=$('#thread-status-icon');if(statusIcon){statusIcon.src=window.NextAiIcons.source(review.status==='ACTIVE'&&assigned?'collaboration-assigned-red':review.messageCount>0?'collaboration-blue':'collaboration-no-message-gray');statusIcon.alt=assigned?'Assigned to you':review.messageCount>0?'Active conversation':'No messages';}
     const due=$('[data-thread-due]');due.onclick=null;due.removeAttribute('aria-expanded');window.CollaborationTaskDates?.prepare(review);if(state.personalContext)due.dataset.dueUrl=api('/reviews/'+review.id+'/due-date');
@@ -439,7 +441,7 @@
   function showNewConversation(){
     if(state)state.draftRequestId=null;
     state.currentReview=null;state.currentReviewId=null;state.draftTitle=state.general?'':state.label.slice(0,240);state.draftPeople=[];state.draftExplicit=false;state.draftDue='';
-    const elements=view();elements.reply.hidden=true;elements.start.hidden=!state.canCollaborate;elements.list.innerHTML='<div class="conversation-empty"><svg viewBox="0 0 24 24"><path d="M5 5.5h14v9H9l-4 4v-13Z"/></svg><strong>'+(state.messageType==='PRIVATE_NOTE'?'Add a private note':'Start a team conversation')+'</strong><span>'+(state.messageType==='PRIVATE_NOTE'?'Only your signed-in user can read it.':'Keep the discussion attached to this exact record.')+'</span>'+(state.closedCount?'<a class="conversation-history-link" href="'+escape(state.historyUrl)+'">View '+state.closedCount+' closed conversation'+(state.closedCount===1?'':'s')+'</a>':'')+'</div>';configureForms();renderDraftManagement();renderSubject(null,true);if(!elements.start.hidden)$('#thread-title-input').focus();
+    const elements=view();elements.reply.hidden=true;elements.start.hidden=!state.canCollaborate;elements.list.innerHTML='<div class="conversation-empty"><img src="/images/platform/chat-empty.png" alt=""><strong>'+(state.messageType==='PRIVATE_NOTE'?'Add a private note':'Start the conversation')+'</strong><span>'+(state.messageType==='PRIVATE_NOTE'?'Only your signed-in user can read it.':'Keep the discussion attached to this exact record.')+'</span>'+(state.closedCount?'<a class="conversation-history-link" href="'+escape(state.historyUrl)+'">View '+state.closedCount+' closed conversation'+(state.closedCount===1?'':'s')+'</a>':'')+'</div>';configureForms();renderDraftManagement();renderSubject(null,true);if(!elements.start.hidden)$('#thread-title-input').focus();
   }
   function showPicker(){
     clearDrafts();state.currentReview=null;$('[data-thread-edit-title]').hidden=true;
