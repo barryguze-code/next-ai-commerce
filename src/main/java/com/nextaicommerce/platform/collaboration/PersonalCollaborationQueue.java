@@ -185,6 +185,34 @@ public class PersonalCollaborationQueue {
         return result;
     }
 
+    /** Native task indicators retain the parent-membership and task-participant ACL. */
+    @Transactional(readOnly=true)
+    public Map<String,CollaborationRepository.Indicators> taskIndicatorsByCard(Page page,String email){
+        var result=new LinkedHashMap<String,CollaborationRepository.Indicators>();
+        var requested=new LinkedHashMap<UUID,List<UUID>>();
+        for(var row:page.rows())if("TASK".equals(row.card().key().type())&&row.card().parent()!=null)
+            requested.computeIfAbsent(row.card().parent(),key->new ArrayList<>()).add(row.card().key().id());
+        if(requested.isEmpty())return result;
+        db.queryForObject("select set_config('app.user_email',?,true)",String.class,email);
+        UUID user=db.queryForObject("select id from app_users where lower(email)=lower(?) and status='ACTIVE'",UUID.class,email);
+        for(var parent:parents.available(email)){
+            var ids=requested.get(parent.id());if(ids==null)continue;
+            db.queryForObject("select set_config('app.parent_id',?,true)",String.class,parent.id().toString());
+            for(int offset=0;offset<ids.size();offset+=200){
+                var batch=ids.subList(offset,Math.min(offset+200,ids.size()));
+                String marks=String.join(",",Collections.nCopies(batch.size(),"?"));
+                String sql="SELECT task.id, EXISTS(SELECT 1 FROM collaboration_task_files file WHERE file.parent_id=task.parent_id AND file.task_id=task.id), ARRAY(SELECT DISTINCT token[1] FROM collaboration_task_messages message CROSS JOIN LATERAL regexp_matches(message.body, ?, 'gi') token WHERE message.parent_id=task.parent_id AND message.task_id=task.id) FROM collaboration_tasks task JOIN collaboration_task_participants participant ON participant.parent_id=task.parent_id AND participant.task_id=task.id WHERE task.parent_id=? AND participant.user_id=? AND task.id IN ("+marks+")";
+                var args=new ArrayList<Object>();args.add("https?://[^\\s<>\"']+");args.add(parent.id());args.add(user);args.addAll(batch);
+                db.query(sql,rs->{while(rs.next()){
+                    boolean link=false;var tokens=rs.getArray(3);
+                    if(tokens!=null){try{for(Object token:(Object[])tokens.getArray())if(CollaborationRepository.visibleWebLink(String.valueOf(token))){link=true;break;}}finally{tokens.free();}}
+                    result.put("TASK"+rs.getObject(1,UUID.class),new CollaborationRepository.Indicators(rs.getBoolean(2),link));
+                }return null;},args.toArray());
+            }
+        }
+        return result;
+    }
+
     private Map<Key,Card> sources(UUID user,String email,boolean staff) {
         return sources(user,email,staff,"ASSIGNED");
     }

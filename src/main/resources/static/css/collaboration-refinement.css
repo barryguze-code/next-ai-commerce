@@ -15,17 +15,6 @@
 .collaboration-table .assignment-trigger{display:flex;align-items:center;justify-content:space-between;gap:10px;max-width:210px;min-width:110px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:inherit;font-size:.72rem;cursor:pointer;text-align:left}
 .assignment-trigger span:first-child{white-space:normal;line-height:1.35}
 .assignment-trigger[aria-expanded=true]{border-color:#2e6be6}
-.assignment-choices{position:fixed;inset:auto;margin:0;width:270px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--white,#fff);color:var(--ink);box-shadow:0 10px 35px #172e4c26;font:inherit;font-size:.8rem}
-.assignment-choices header,.assignment-choices footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.assignment-choices header{margin-bottom:10px}.assignment-choices header strong{font-size:.8rem}
-.assignment-choices button{font:inherit;cursor:pointer;border:0;background:transparent;color:#2e6be6;padding:5px}
-.assignment-choices input[type=search]{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:transparent;color:inherit}
-.assignment-people{max-height:220px;overflow:auto;margin:8px 0}
-.assignment-people label{display:flex;align-items:center;gap:9px;padding:9px 6px;border-radius:7px;cursor:pointer}.assignment-people label:hover{background:#2e6be610}.assignment-people label[hidden]{display:none}
-.assignment-people input{accent-color:#2e6be6;width:15px;height:15px}
-.assignment-choices footer{border-top:1px solid var(--line);padding-top:8px}
-.assignment-choices .primary-button{background:#2e6be6;color:white;padding:7px 16px;border-radius:8px}
-.assignment-choices [data-assignment-error]{color:#c43144;font-size:.72rem}
 
 .collaboration-table th{width:auto!important}
 /* Match Orders' 42px search shell; the inner input must not add another 40px. */

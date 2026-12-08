@@ -241,6 +241,37 @@ public class CollaborationRepository {
             (rs,row)->review(rs),values.toArray());
     }
 
+    public record Indicators(boolean attachment,boolean link) {}
+
+    /** Only viewer-visible evidence; no attachment metadata, message bodies or URLs leave this projection. */
+    @Transactional(readOnly=true)
+    public Map<UUID,Indicators> indicatorsByReview(UUID tenantId,List<UUID> ids,String viewerEmail){
+        var result=new LinkedHashMap<UUID,Indicators>();if(ids.isEmpty())return result;
+        if(ids.size()>200)throw new IllegalArgumentException("Indicator batch exceeds 200 reviews.");
+        setContext(tenantId,viewerEmail);
+        String marks=String.join(",",Collections.nCopies(ids.size(),"?"));
+        String visible="message.tenant_id=review.tenant_id AND message.review_id=review.id AND (message.message_type='TEAM_CHAT' OR (message.message_type='PRIVATE_NOTE' AND lower(message.author_email)=lower("+VIEWER+")))";
+        String sql="SELECT review.id, EXISTS(SELECT 1 FROM collaboration_messages message JOIN collaboration_attachments attachment ON attachment.tenant_id=message.tenant_id AND attachment.review_id=message.review_id AND attachment.message_id=message.id WHERE "+visible+"), ARRAY(SELECT DISTINCT token[1] FROM collaboration_messages message CROSS JOIN LATERAL regexp_matches(message.body, ?, 'gi') token WHERE "+visible+") FROM collaboration_reviews review WHERE review.tenant_id=? AND review.id IN ("+marks+") AND ("+VISIBLE_THREAD+")";
+        var args=new ArrayList<Object>();args.add("https?://[^\\s<>\"']+");args.add(tenantId);args.addAll(ids);
+        jdbc.query(sql,rs->{while(rs.next()){
+            boolean linked=false;var tokens=rs.getArray(3);
+            if(tokens!=null){try{for(Object token:(Object[])tokens.getArray())if(visibleWebLink(String.valueOf(token))){linked=true;break;}}finally{tokens.free();}}
+            result.put(rs.getObject(1,UUID.class),new Indicators(rs.getBoolean(2),linked));
+        }return null;},args.toArray());
+        return result;
+    }
+
+    static boolean visibleWebLink(String token){
+        if(token==null)return false;
+        String value=token.replaceAll("[.,;:!?]+$", "");
+        for(String pair:List.of("()","[]","{}")){
+            char open=pair.charAt(0),close=pair.charAt(1);
+            while(value.endsWith(String.valueOf(close))&&value.chars().filter(c->c==close).count()>value.chars().filter(c->c==open).count())value=value.substring(0,value.length()-1);
+        }
+        try{var uri=java.net.URI.create(value);return ("http".equalsIgnoreCase(uri.getScheme())||"https".equalsIgnoreCase(uri.getScheme()))&&uri.getUserInfo()==null&&uri.getPort()<=65535&&!uri.toURL().getHost().isBlank();}
+        catch(Exception invalid){return false;}
+    }
+
     /** Public-thread people only; never derive participant identity from private notes. */
     @Transactional(readOnly=true)
     public Map<UUID,List<CollaborationPerson>> peopleByReview(UUID tenantId,List<UUID> ids,String viewerEmail){

@@ -8,6 +8,7 @@
     const account = {value:''}, search = root.querySelector('#personal-search');
     const size = root.querySelector('#personal-size'), status = root.querySelector('#personal-status');
     const storage = 'collaboration.personal.' + root.dataset.user;
+    const tabFrame=root.querySelector('.collaboration-view-tabs');if(tabFrame){const syncSearch=()=>{const width=tabFrame.getBoundingClientRect().width;if(width>0)root.style.setProperty('--collaboration-tab-width',width+'px');};new ResizeObserver(syncSearch).observe(tabFrame);syncSearch();}
     let filters = {};
     try { filters = JSON.parse(sessionStorage.getItem(storage)) || {}; } catch {}
     search.value = filters.search || '';
@@ -83,11 +84,13 @@
         if(!table){table=element('table','',wrap);table.className='collaboration-table';}
         table.querySelector('thead [data-column="record-context"]')?.remove();
         delete table.dataset.tableWidgetReady; delete table.dataset.overviewReady;
+        const preference=window.NextAiTablePreferences?.read('personal-collaboration');
+        if(preference?.schema===2&&!preference.order.includes('attachments')&&preference.order.includes('subject')){const order=[...preference.order];order.splice(order.indexOf('subject'),0,'attachments');window.NextAiTablePreferences.write('personal-collaboration',{...preference,order});}
         table.dataset.tableWidget='personal-collaboration';table.dataset.priorityAfterRecord=String(ranked);table.dataset.dataToolsReady='true';
         const head=table.tHead?.rows[0]||element('tr','',element('thead','',table));
         if(!head.cells.length)
-        for(const caption of ['Subject','Conversation','People','Created','Last activity','Assigned to','Due date','Actions']){
-            const th=element('th',caption,head);if(caption==='Actions')th.dataset.contextActions='';
+        for(const caption of ['Attachments','Subject','Conversation','People','Created','Last activity','Assigned to','Due date','Actions']){
+            const th=element('th',caption==='Attachments'?'':caption,head);if(caption==='Attachments'){th.dataset.column='attachments';th.className='personal-resource-heading';th.setAttribute('aria-label','Links or attachments');const label=element('span','Attachments',th);label.className='visually-hidden';}if(caption==='Actions')th.dataset.contextActions='';
         }
         const oldPriority=head.querySelector('[data-column=priority]');
         if(ranked&&!oldPriority){
@@ -97,7 +100,7 @@
         if(filtered.length&&!head.querySelector('[data-context-actions]'))element('th','Actions',head).dataset.contextActions='';
         if(!filtered.length)head.querySelector('[data-context-actions]')?.remove();
         if(!filtered.length){
-            const cell=element('td','',element('tr','',element('tbody','',table)));cell.colSpan=ranked?9:8;cell.className='personal-empty-cell';
+            const cell=element('td','',element('tr','',element('tbody','',table)));cell.colSpan=ranked?10:9;cell.className='personal-empty-cell';
             element('strong',scope==='ASSIGNED'?'No conversations assigned to you in this view':'No conversations match this view',cell);
             element('span','Try another account, or adjust your search and filters.',cell);
         }
@@ -105,7 +108,7 @@
             const section=element('tbody','',table);
             const key=[scope,account.value,store,appliedType,search.value,label].join('|');
             if(label){
-                const groupCell=element('td','',element('tr','',section));groupCell.colSpan=ranked?9:8;
+                const groupCell=element('td','',element('tr','',section));groupCell.colSpan=ranked?10:9;
                 const heading=element('button',(rows.length?(expanded[key]?'▾ ':'▸ '):'')+label+' · '+rows.length,groupCell);
                 heading.className='personal-group-toggle';heading.textContent=label+' · '+rows.length;const arrow=element('span','',heading);arrow.className='personal-group-chevron';arrow.setAttribute('aria-hidden','true');heading.title=(expanded[key]?'Collapse ':'Expand ')+label;heading.type='button';heading.dataset.groupKey=key;heading.setAttribute('aria-expanded',String(Boolean(expanded[key])));
                 heading.disabled=!rows.length;
@@ -136,6 +139,9 @@
                         };
                     }else grip.disabled=true;
                 }
+                const resource=element('td','',article);resource.className='personal-resource-cell';
+                const indicators=page.indicatorsByCard?.[c.key.type+c.key.id];
+                if(indicators&&(indicators.attachment||indicators.link)){const icon=element('span','',resource);icon.title=indicators.attachment&&indicators.link?'Links and attachments':indicators.attachment?'Attachments':'Links';icon.setAttribute('role','img');icon.setAttribute('aria-label',icon.title);icon.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 12 5.5-5.5a3 3 0 014.2 4.2l-7.4 7.4a5 5 0 01-7.1-7.1l7.1-7.1"/></svg>';}
                 const detail=page.reviews?.[c.key.id];
                 const subject=element('td','',article);subject.className='personal-subject-cell';
                 const layout=element('div','',subject);layout.className='table-overview-layout';
@@ -231,7 +237,7 @@
                 };
             }
             if(label==='Older'&&rows.length>limit){
-                const moreCell=element('td','',element('tr','',section));moreCell.colSpan=ranked?9:8;
+                const moreCell=element('td','',element('tr','',section));moreCell.colSpan=ranked?10:9;
                 const more=element('button','Load more',moreCell);more.type='button';more.className='secondary-button';more.onclick=async()=>{
                 more.disabled=true;more.textContent='Loading conversations…';const before=new Set([...table.querySelectorAll('tr[data-card-id]')].map(n=>n.dataset.cardId));await new Promise(resolve=>requestAnimationFrame(resolve));extent[key]=olderExtra+25; save();render();const next=[...table.querySelectorAll('tr[data-card-id]')].find(n=>!before.has(n.dataset.cardId));next?.scrollIntoView({block:'nearest'});
             };
@@ -559,25 +565,16 @@
             (!selectedParticipants.size||people.some(p=>p.participant&&selectedParticipants.has(p.id)));
     }
     function presentPeopleFilters(){
-        for(const [role,key] of [['assigned','assignedUsers'],['participant','participantUsers']]){
-            const selected=new Set(draftPeople[key]);
+        for(const [role,key,title] of [['assigned','assignedUsers','Assigned to'],['participant','participantUsers','Participants']]){
             const field=root.querySelector('[data-people-filter="'+role+'"]');if(!field)continue;
-            if(!field.dataset.expandable){
-                field.dataset.expandable='true';const legend=field.querySelector('legend'),details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=legend.textContent;summary.dataset.peopleHeading=legend.textContent;const children=[...field.children].filter(n=>n!==legend);details.append(summary,...children);field.append(details);legend.hidden=true;
-                const search=document.createElement('input');search.type='search';search.placeholder='Search people';search.setAttribute('aria-label','Search '+summary.dataset.peopleHeading.toLowerCase());details.insertBefore(search,details.querySelector('[data-people-options]'));search.oninput=()=>field.querySelectorAll('[data-people-options] label').forEach(label=>label.hidden=!label.textContent.toLowerCase().includes(search.value.toLowerCase()));
-            }
-            const heading=field.querySelector('summary');heading.textContent=heading.dataset.peopleHeading+' · '+selected.size;
-            const people=new Map();
-            for(const values of Object.values(page.peopleByCard||{}))for(const person of values)if(person[role])people.set(person.id,person);
-            const options=[...people.values()].sort((a,b)=>(a.displayName||'Member').localeCompare(b.displayName||'Member')||a.id.localeCompare(b.id));
-            const signature=JSON.stringify(options.map(p=>[p.id,p.displayName]));const host=field.querySelector('[data-people-options]');
-            if(host.dataset.options!==signature){
-                host.dataset.options=signature;host.replaceChildren();
-                for(const person of options){const label=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');input.type='checkbox';input.value=person.id;input.checked=selected.has(person.id);name.textContent=person.displayName||'Member';label.append(input,name);host.append(label);input.onchange=()=>{const selected=new Set(draftPeople[key]);if(input.checked)selected.add(person.id);else selected.delete(person.id);draftPeople[key]=[...selected];filterDraft.update(draftPeople);presentPeopleFilters();};}
-                if(!options.length){const empty=document.createElement('small');empty.textContent='No matching people in this view';host.append(empty);}
-            }
-            host.querySelectorAll('input').forEach(input=>input.checked=selected.has(input.value));
-            const clear=field.querySelector('[data-people-clear]');clear.disabled=!selected.size;clear.onclick=()=>{draftPeople[key]=[];filterDraft.update(draftPeople);presentPeopleFilters();};
+            let button=field.querySelector('[data-people-choice]');
+            if(!button){field.replaceChildren();const legend=element('legend',title,field);legend.className='visually-hidden';button=element('button','',field);button.type='button';button.dataset.peopleChoice=role;button.className='people-choice-trigger personal-filter-choice';button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-expanded','false');}
+            button.textContent=title+' · '+draftPeople[key].length+' ⌄';button.setAttribute('aria-label','Filter by '+title.toLowerCase());
+            button.onclick=()=>{
+                const found=new Map();for(const values of Object.values(page.peopleByCard||{}))for(const person of values)if(person[role])found.set(person.id,person);
+                const choices=[...found.values()].sort((a,b)=>(a.displayName||'').localeCompare(b.displayName||''));
+                window.NextAiPeopleChoices?.open({trigger:button,title:'Filter by '+title.toLowerCase(),choices:choices.map(p=>({...p,name:p.displayName})),selected:draftPeople[key],onChange:selected=>{draftPeople[key]=selected;filterDraft.update(draftPeople);presentPeopleFilters();return {selected};}});
+            };
         }
     }
     function filteredRows(){
@@ -600,7 +597,7 @@
             const d=page.reviews?.[c.key.id];
             return [d?.subjectLabel||c.title,c.title,d?.participants||'',d?.createdAt||'',d?.updatedAt||'',d?.assigneeName||'',d?.dueDate||''];
         });
-        const csv=[['Subject','Conversation','People','Created','Last activity','Assigned to','Due date'],...rows].map(r=>r.map(cell).join(',')).join('\r\n');
+        const csv=[['Attachments','Subject','Conversation','People','Created','Last activity','Assigned to','Due date'],...rows].map(r=>r.map(cell).join(',')).join('\r\n');
         const url=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));
         const link=document.createElement('a');link.href=url;link.download='collaboration.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     };

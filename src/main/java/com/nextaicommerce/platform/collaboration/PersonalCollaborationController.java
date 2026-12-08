@@ -35,7 +35,7 @@ class PersonalCollaborationController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(presentation(queue.view(auth.getName(),staff(auth),scope,q),auth));
     }
     record Presentation(java.util.List<PersonalCollaborationQueue.Row> rows,long revision,
-            java.util.Map<UUID,CollaborationRepository.Review> reviews,java.util.Map<UUID,String> pictures,java.util.Map<String,java.util.List<String>> closedGroups,java.util.Map<String,java.time.Instant> dates,java.util.List<CollaborationCompletionWindow> windows,java.util.Set<UUID> editableAccounts,java.util.Map<String,java.util.List<CollaborationPerson>> peopleByCard,java.util.Set<UUID> deletableReviews,java.util.Map<String,CollaborationWatchers.Loop> loopByCard) {}
+            java.util.Map<UUID,CollaborationRepository.Review> reviews,java.util.Map<UUID,String> pictures,java.util.Map<String,java.util.List<String>> closedGroups,java.util.Map<String,java.time.Instant> dates,java.util.List<CollaborationCompletionWindow> windows,java.util.Set<UUID> editableAccounts,java.util.Map<String,java.util.List<CollaborationPerson>> peopleByCard,java.util.Set<UUID> deletableReviews,java.util.Map<String,CollaborationWatchers.Loop> loopByCard,java.util.Map<String,CollaborationRepository.Indicators> indicatorsByCard) {}
     private Presentation presentation(PersonalCollaborationQueue.Page page,Authentication auth){
         var details=new java.util.LinkedHashMap<UUID,CollaborationRepository.Review>();
         var pictures=new java.util.HashMap<UUID,String>();
@@ -104,7 +104,18 @@ class PersonalCollaborationController {
                 });
             }
         });
-        return new Presentation(page.rows(),page.revision(),details,pictures,buckets,dates,windows,editable,people,deletable,loops);
+        var indicators=new java.util.HashMap<String,CollaborationRepository.Indicators>();
+        var taskIndicators=queue.taskIndicatorsByCard(page,auth.getName());if(taskIndicators!=null)indicators.putAll(taskIndicators);
+        grouped.forEach((account,items)->{
+            var ids=items.stream().map(CollaborationRepository.Review::id).distinct().toList();
+            for(int offset=0;offset<ids.size();offset+=200){
+                var batch=reviews.indicatorsByReview(account,ids.subList(offset,Math.min(offset+200,ids.size())),auth.getName());
+                if(batch!=null)for(var row:page.rows())if("REVIEW".equals(row.card().key().type())&&account.equals(row.card().account())){
+                    var value=batch.get(row.card().key().id());if(value!=null)indicators.put("REVIEW"+row.card().key().id(),value);
+                }
+            }
+        });
+        return new Presentation(page.rows(),page.revision(),details,pictures,buckets,dates,windows,editable,people,deletable,loops,indicators);
     }
     @GetMapping("/app/collaboration/personal/tasks/{id}/account-logo") @ResponseBody
     ResponseEntity<byte[]> taskLogo(@PathVariable UUID id,Authentication auth){

@@ -30,6 +30,9 @@
  }
  document.addEventListener('pointerdown',event=>{
   if(event.button!==0)return;
+  // The native confirmation owns its modal controls above the underlying dirty surface.
+  const confirmation=document.getElementById('platform-confirm-dialog');
+  if(confirmation?.open&&confirmation.contains(event.target))return;
   // Last registered/topmost surface handles this pointer, not every underlying layer.
   for(const [surface,options] of [...dismissals].reverse()){
    if(!surface.isConnected){dismissals.delete(surface);continue;}

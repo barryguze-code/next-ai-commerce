@@ -32,3 +32,16 @@ test('captured form baseline detects a restored edit and ignores search-only tex
  f.el('field').value='original';f.el('search').value='find';pending=true;f.pointer(f.el('outside'));assert.equal(f.el('filter').open,true);
  pending=false;f.pointer(f.el('outside'));assert.equal(f.el('filter').open,false);
 });
+test('native confirmation controls work above a dirty registered surface',async()=>{
+ for(const accepted of [false,true]){
+  const f=fixture();
+  f.w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  f.w.HTMLDialogElement.prototype.close=function(){this.open=false;};
+  f.api.registerDismissal(f.el('filter'),{canDismiss:()=>false,close:()=>assert.fail('dirty surface must remain open')});
+  vm.runInContext(fs.readFileSync('src/main/resources/static/js/confirm-dialog.js','utf8'),vm.createContext({window:f.w,document:f.w.document}));
+  let result='pending';f.w.NextAiConfirm({title:'Discard unsent changes',accept:'Discard'}).then(value=>result=value);
+  f.pointer(f.w.document.querySelector(accepted?'[data-confirm-accept]':'[data-confirm-cancel]'));
+  await Promise.resolve();assert.equal(result,accepted);assert.equal(f.el('platform-confirm-dialog').open,false);assert.equal(f.el('filter').open,true);
+  let outside=0;f.el('outside').onclick=()=>outside++;f.pointer(f.el('outside'));assert.equal(outside,0);
+ }
+});

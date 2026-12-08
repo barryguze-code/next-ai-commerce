@@ -58,34 +58,77 @@
     menu.style.maxHeight=Math.min(190,down?below:above)+'px';
     menu.style.top=(down?caretTop+lineHeight+5:Math.max(12,caretTop-menu.offsetHeight-7))+'px';
   }
+  async function assignMention(person,current){
+    if(!current.currentReview){
+      const team=await ensureDraftAssignees(current);if(!team||state!==current)throw Error('The task changed. Try again.');
+      if(!team.some(p=>p.id===person.id))throw Error('This teammate is unavailable for assignment.');
+      const selected=new Set(current.draftSynthetic&&!current.draftExplicit?[]:current.draftPeople||[]);selected.add(person.id);
+      current.draftPeople=[...selected];current.draftSynthetic=false;current.draftExplicit=true;paintDraftAssignment(current,team);return;
+    }
+    const base='/app/collaboration/personal/reviews/'+encodeURIComponent(current.currentReviewId)+'/assignees';
+    const read=async()=>{const response=await fetch(base,{headers:{Accept:'application/json'}}),body=await response.json().catch(()=>null);if(!response.ok||!Array.isArray(body?.choices)||!Array.isArray(body?.selected)||!body.updatedAt||!body.review)throw Error('Assignment could not be checked. Reopen Assigned to.');return body;};
+    const before=await read();if(state!==current||!dialog().open)throw Error('The conversation changed.');
+    if(!before.choices.some(p=>p.id===person.id))throw Error('This teammate is unavailable for assignment.');
+    let confirmed=before;
+    if(!before.selected.includes(person.id)){
+      const body=new FormData();$$('input[type=hidden]',view().reply).filter(i=>i.name.includes('csrf')).forEach(i=>body.set(i.name,i.value));
+      new Set([...before.selected,person.id]).forEach(id=>body.append('people',id));body.set('expectedUpdatedAt',before.updatedAt);
+      try{const response=await fetch(base,{method:'POST',body,headers:{Accept:'application/json'}});if(!response.ok)throw Error('Assignment could not be saved.');const review=await response.json();if(review.id!==current.currentReviewId)throw Error('Assignment could not be confirmed.');confirmed={...before,selected:[...new Set([...before.selected,person.id])],review};}
+      catch(ex){confirmed=await read();if(!confirmed.selected.includes(person.id))throw ex;}
+    }
+    if(state!==current)return;const selectedPeople=confirmed.choices.filter(p=>confirmed.selected.includes(p.id)).map(p=>({id:p.id,displayName:p.name,photoUrl:p.photoUrl}));
+    window.dispatchEvent(new CustomEvent('collaboration-assignment-updated',{detail:{reviewId:current.currentReviewId,review:confirmed.review,selectedPeople}}));
+  }
+  async function chooseMention(field,person,action){
+    const current=state,token=mentionState(field);if(!token||current?.mentionPicking)return;
+    const text=field.value,end=field.selectionEnd;current.mentionPicking=true;
+    const menu=composerFor(field)?.querySelector('.mention-menu'),buttons=menu?$$('button',menu):[];buttons.forEach(b=>b.disabled=true);
+    const sends=$$('button[type=submit]',field.form),prior=sends.map(b=>b.disabled);if(action==='assign'){current.assignmentPending=true;sends.forEach(b=>b.disabled=true);}
+    try{
+      if(action==='assign')await assignMention(person,current);else if(!current.currentReview&&!globalScope()){const team=await ensureDraftAssignees(current);if(!team||!team.some(p=>p.id===person.id))throw Error('The account changed. Reopen the teammate list.');}
+      if(state!==current||!dialog().open)return;
+      if(field.value===text&&field.selectionStart===token.end&&field.selectionEnd===end){const value=action==='assign'?(person.name||person.email):'@'+person.handle;field.setRangeText(value+(/^\s/.test(text.slice(token.end))?'':' '),token.start,token.end,'end');}
+      closeMentionMenu(field);field.focus({preventScroll:true});
+    }catch(ex){if(state===current){const error=$('[data-thread-management-error]');error.textContent=ex.message;field.focus({preventScroll:true});}}
+    finally{current.mentionPicking=false;current.assignmentPending=false;buttons.forEach(b=>b.disabled=false);sends.forEach((b,i)=>b.disabled=prior[i]);}
+  }
   async function showMentions(field){
     if(state?.messageType==='PRIVATE_NOTE')return closeMentionMenu(field);
     const current=mentionState(field),menu=composerFor(field)?.querySelector('.mention-menu');if(!current||!menu)return closeMentionMenu(field);
     const requestedState=state,requestedUrl=state?.general?state.generalMembersUrl:api('/members'),requestedValue=field.value;
     const available=await members();if(state!==requestedState||field.value!==requestedValue||(state?.general?state.generalMembersUrl:api('/members'))!==requestedUrl)return;
     if(!field.isConnected||document.activeElement!==field||(field.closest('dialog')&&!field.closest('dialog').open)||state?.messageType==='PRIVATE_NOTE')return closeMentionMenu(field);
-    const choices=available.filter(member=>[member.handle,member.name,member.email].some(value=>(value||'').toLowerCase().includes(current.query)));
+    const choices=available.filter(p=>[p.handle,p.name,p.email].some(v=>(v||'').toLowerCase().includes(current.query)));
     if(!choices.length){closeMentionMenu(field);return;}
-    menu.innerHTML=choices.map(member=>'<button type="button" role="option" id="'+escape(menu.id+'-'+member.id)+'" aria-selected="false" data-handle="'+escape(member.handle)+'"><span aria-hidden="true">'+escape((member.name||'?').trim().charAt(0).toUpperCase())+'</span><div><strong>'+escape(member.name)+'</strong><small><b>@'+escape(member.handle)+'</b> · '+escape(member.email)+'</small></div></button>').join('');menu.hidden=false;if(!menu.matches(':popover-open'))menu.showPopover();field.setAttribute('aria-expanded','true');field.removeAttribute('aria-activedescendant');positionMentionMenu(field,menu);
-    $$('button',menu).forEach((button,index)=>{const person=choices[index];if(person.photoUrl){const image=document.createElement('img');image.alt='';image.style.visibility='hidden';image.onload=()=>{image.style.visibility='visible';};image.onerror=()=>image.remove();button.querySelector('span').append(image);image.src=person.photoUrl;}});
-    $$('button',menu).forEach(button=>button.addEventListener('mousedown',event=>{event.preventDefault();const match=mentionState(field);if(!match)return;field.setRangeText('@'+button.dataset.handle+' ',match.start,match.end,'end');closeMentionMenu(field);field.focus();if(field.form===view().start)updateDraftAudience();}));
+    menu.replaceChildren();
+    for(const person of choices){
+      const row=document.createElement('div');row.className='mention-person';row.setAttribute('role','row');
+      const avatar=document.createElement('span');avatar.className='mention-avatar';avatar.setAttribute('aria-hidden','true');avatar.textContent=(person.name||'?').charAt(0).toUpperCase();
+      if(person.photoUrl){const image=document.createElement('img');image.alt='';image.style.visibility='hidden';image.onload=()=>image.style.visibility='visible';image.onerror=()=>image.remove();avatar.append(image);image.src=person.photoUrl;}
+      const identity=document.createElement('div');identity.className='mention-identity';identity.setAttribute('role','gridcell');const name=document.createElement('strong'),detail=document.createElement('small');name.textContent=person.name;detail.textContent='@'+person.handle+' · '+person.email;identity.append(name,detail);
+      const actions=document.createElement('div');actions.className='mention-actions';actions.setAttribute('role','gridcell');
+      for(const action of ['notify',...(!globalScope()&&state.canCollaborate!==false?['assign']:[])]){const button=document.createElement('button');button.type='button';button.className='mention-action';button.dataset.mentionAction=action;button.id=menu.id+'-'+person.id+'-'+action;button.textContent=action==='assign'?'Assign':globalScope()?'Mention':'Notify';button.setAttribute('aria-label',button.textContent+' '+person.name);button.onmousedown=event=>event.preventDefault();button.onclick=event=>{event.preventDefault();chooseMention(field,person,action);};actions.append(button);}
+      row.append(avatar,identity,actions);menu.append(row);
+    }
+    menu.hidden=false;if(!menu.matches(':popover-open'))menu.showPopover();field.setAttribute('aria-expanded','true');field.removeAttribute('aria-activedescendant');positionMentionMenu(field,menu);
   }
   function wireComposer(field){
     if(field.dataset.mentionReady)return;field.dataset.mentionReady='true';
     const menu=composerFor(field)?.querySelector('.mention-menu');if(!menu)return;
-    menu.id=menu.id||'collaboration-mentions-'+(++mentionMenuSerial);menu.setAttribute('popover','manual');
-    field.setAttribute('role','combobox');field.setAttribute('aria-autocomplete','list');field.setAttribute('aria-controls',menu.id);field.setAttribute('aria-expanded','false');
+    menu.id=menu.id||'collaboration-mentions-'+(++mentionMenuSerial);menu.setAttribute('popover','manual');menu.setAttribute('role','grid');menu.setAttribute('aria-label','Choose teammate and action');
+    field.setAttribute('role','combobox');field.setAttribute('aria-haspopup','grid');field.setAttribute('aria-autocomplete','list');field.setAttribute('aria-controls',menu.id);field.setAttribute('aria-expanded','false');
     field.addEventListener('input',()=>{showMentions(field);if(field.form===view().start)updateDraftAudience();});
     field.addEventListener('click',()=>showMentions(field));field.addEventListener('scroll',()=>showMentions(field));
     field.addEventListener('keydown',event=>{
-      const buttons=!menu.hidden?$$('button',menu):[];
+      const rows=!menu.hidden?$$('.mention-person',menu):[],buttons=rows.flatMap(row=>$$('button:not(:disabled)',row));
       if(event.key==='Escape'&&!menu.hidden){event.preventDefault();event.stopPropagation();closeMentionMenu(field);return;}
-      if(!buttons.length||!['ArrowDown','ArrowUp','Enter'].includes(event.key))return;event.preventDefault();
-      let index=buttons.findIndex(button=>button.classList.contains('is-highlighted'));
-      if(event.key==='Enter'){if(index>=0)buttons[index].dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));return;}
-      index=event.key==='ArrowUp'?(index<=0?buttons.length-1:index-1):(index+1)%buttons.length;
-      buttons.forEach((button,i)=>{button.classList.toggle('is-highlighted',i===index);button.setAttribute('aria-selected',String(i===index));});
-      field.setAttribute('aria-activedescendant',buttons[index].id);buttons[index].scrollIntoView?.({block:'nearest'});
+      if(!rows.length||!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Enter'].includes(event.key))return;event.preventDefault();
+      const active=buttons.find(b=>b.classList.contains('is-highlighted'));let rowIndex=active?rows.indexOf(active.closest('.mention-person')):-1,action=active?.dataset.mentionAction||'notify';
+      if(event.key==='Enter'){active?.click();return;}
+      if(['ArrowDown','ArrowUp'].includes(event.key))rowIndex=event.key==='ArrowUp'?(rowIndex<=0?rows.length-1:rowIndex-1):(rowIndex+1)%rows.length;
+      else{if(rowIndex<0)rowIndex=0;action=event.key==='ArrowRight'?'assign':'notify';}
+      const chosen=rows[rowIndex].querySelector('[data-mention-action='+action+']')||rows[rowIndex].querySelector('button');
+      buttons.forEach(b=>b.classList.toggle('is-highlighted',b===chosen));field.setAttribute('aria-activedescendant',chosen.id);chosen.scrollIntoView?.({block:'nearest'});
     });
     field.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==field)closeMentionMenu(field);},120));
   }
@@ -140,7 +183,7 @@
   function renderSubject(review,initial){
     const title=$('#thread-record-title'),editor=$('.thread-subject-editor'),input=$('#thread-title-input'),edit=$('[data-thread-edit-title]');
     title.textContent=initial?(state.draftTitle||'New task'):subjectText(review);title.hidden=initial;editor.hidden=!initial;
-    input.style.font=getComputedStyle(title).font;input.value=initial?state.draftTitle:subjectText(review);input.oninput=()=>{if(!state.currentReview){state.draftTitle=input.value;view().start.elements.title.value=input.value;}};
+    input.style.removeProperty('font');input.value=initial?state.draftTitle:subjectText(review);input.oninput=()=>{if(!state.currentReview){state.draftTitle=input.value;view().start.elements.title.value=input.value;}};
     $$('[data-thread-save-title],[data-thread-cancel-title]').forEach(button=>button.hidden=initial);
     edit.hidden=initial||!state.canCollaborate||globalScope()||state.messageType==='PRIVATE_NOTE';
     $('[data-thread-title-error]').hidden=true;
@@ -157,44 +200,45 @@
       catch(ex){if(state===current&&state.currentReviewId===reviewId&&state.messageType===mode){error.textContent=ex.message;error.hidden=false;}}finally{button.disabled=false;}
     };
   }
-  function prepareAssignmentOverlay(root){
-    const details=$('.thread-assignment',root),panel=$('.thread-assignment-popover',root),summary=$('summary',details);
-    if(details.dataset.overlayReady)return;details.dataset.overlayReady='true';panel.setAttribute('popover','auto');
-    const position=()=>{if(!panel.matches(':popover-open'))return;const anchor=summary.getBoundingClientRect(),gap=8,margin=12,below=innerHeight-anchor.bottom-gap-margin,above=anchor.top-gap-margin;
-      panel.style.maxHeight=Math.min(Math.max(0,innerHeight-2*margin),Math.max(80,Math.max(below,above)))+'px';panel.style.maxWidth=Math.max(0,innerWidth-2*margin)+'px';
-      const box=panel.getBoundingClientRect();panel.style.left=Math.max(margin,Math.min(anchor.left,innerWidth-box.width-margin))+'px';const top=below>=box.height||below>=above?anchor.bottom+gap:anchor.top-gap-box.height;panel.style.top=Math.max(margin,Math.min(top,innerHeight-box.height-margin))+'px';};
-    details.addEventListener('toggle',()=>{if(details.open&&dialog().open){if(!panel.matches(':popover-open'))panel.showPopover();position();}else if(panel.matches(':popover-open'))panel.hidePopover();});
-    panel.addEventListener('toggle',()=>{if(!panel.matches(':popover-open'))details.open=false;});
-    panel.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();details.open=false;panel.hidePopover();summary.focus();}});
-    window.addEventListener('resize',position);dialog().addEventListener('scroll',position,true);dialog().addEventListener('close',()=>{details.open=false;if(panel.matches(':popover-open'))panel.hidePopover();});
+  function assignmentButton(){return $('[data-thread-assignment]');}
+  function paintDraftAssignment(current,team){
+    const button=assignmentButton(),people=team.filter(p=>(current.draftPeople||[]).includes(p.id)),signature=JSON.stringify(people.map(p=>[p.id,p.name,p.photoUrl]));
+    if(button.dataset.peopleSignature!==signature){button.dataset.peopleSignature=signature;window.NextAiPeopleChoices?.paintTrigger(button,people);}
+    $('[data-draft-audience]')?.remove();
+  }
+  async function ensureDraftAssignees(current=state){
+    if(!current||current.currentReview||globalScope()||current.messageType==='PRIVATE_NOTE')return [];
+    const url=current.generalMembersUrl||api('/members'),team=await members();
+    if(state!==current||url!==(current.generalMembersUrl||api('/members')))return null;
+    const me=team.find(p=>p.email?.toLowerCase()===($('#thread-management').dataset.currentEmail||'').toLowerCase());
+    if(!current.draftInitialized){current.draftPeople=current.draftExplicit?(current.draftPeople||[]):me?[me.id]:[];current.draftSynthetic=!current.draftExplicit;current.draftInitialized=true;}
+    if(!current.draftPeople?.length&&me){current.draftPeople=[me.id];current.draftSynthetic=true;current.draftExplicit=false;}
+    paintDraftAssignment(current,team);return team;
+  }
+  function prepareDuePlacement(){
+    const editor=$('.thread-subject-editor'),heading=$('.thread-subject-heading');let line=$('.thread-subject-line');
+    if(!line){line=document.createElement('div');line.className='thread-subject-line';const text=document.createElement('div');text.className='thread-subject-text';heading.before(line);text.append(heading,editor);line.append(text);const due=document.createElement('div');due.className='thread-due-controls';due.append($('[data-thread-due]'),$('[data-thread-draft-date]'));line.append(due);}
+    return $('.thread-due-controls');
   }
   async function renderDraftManagement(){
-    const current=state,memberUrl=state.generalMembersUrl||api('/members'),generation=++draftMemberGeneration,root=$('#thread-management');if(!root)return;
-    prepareAssignmentOverlay(root);$('.conversation-close-button',root).hidden=true;
-    const options=$('[data-thread-assignment-options]',root),label=$('[data-thread-assignees]',root),error=$('[data-thread-management-error]',root);
-    const refresh=()=>{const names=$$('input:checked',options).map(input=>input.nextElementSibling.textContent);current.draftPeople=$$('input:checked',options).map(input=>input.value);current.draftExplicit=current.draftPeople.length>0;updateDraftAudience();label.textContent=names.join(', ')||'You';};
-    options.replaceChildren();label.textContent='Unassigned';error.textContent='';
-    $('[data-thread-save-assignment]',root).onclick=()=>{refresh();$('details',root).open=false;};
-    $('[data-thread-assign-self]',root).onclick=()=>{const me=(root.dataset.currentEmail||'').toLowerCase();const person=$$('input',options).find(input=>input.dataset.email===me);if(person){person.checked=true;refresh();}else error.textContent='Choose an account with your membership before assigning.';};
-    const due=$('[data-thread-due]',root),date=$('[data-thread-draft-date]',root);delete due.dataset.reviewId;delete due.dataset.dueUrl;date.hidden=true;date.querySelector('input').value=current.draftDue||'';
-    due.querySelector('span').textContent=current.draftDue?'Due '+current.draftDue:'Add due date';due.onclick=()=>{date.hidden=!date.hidden;date.querySelector('input').focus();};date.querySelector('input').onchange=event=>{current.draftDue=event.target.value;due.querySelector('span').textContent=current.draftDue?'Due '+current.draftDue:'Add due date';if(current.huddleFinalize){date.hidden=true;due.setAttribute('aria-expanded','false');}};
-    const team=await members();if(state!==current||state.currentReview||generation!==draftMemberGeneration||memberUrl!==(state.generalMembersUrl||api('/members')))return;
-    for(const person of team){const row=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');input.type='checkbox';input.value=person.id;input.dataset.email=(person.email||'').toLowerCase();name.textContent=person.name||person.email;row.append(input,name);options.append(row);input.onchange=refresh;if(current.huddleFinalize)input.checked=(current.draftPeople||[]).includes(person.id);}if(current.huddleFinalize)refresh();updateDraftAudience();
+    const current=state,generation=++draftMemberGeneration,root=$('#thread-management');if(!root)return;
+    prepareDuePlacement().hidden=globalScope()||current.messageType==='PRIVATE_NOTE';$('.conversation-close-button',root).hidden=true;
+    const error=$('[data-thread-management-error]',root),button=assignmentButton();error.textContent='';button.hidden=globalScope()||current.messageType==='PRIVATE_NOTE';delete button.dataset.assignReview;delete button.dataset.assignmentUrl;
+    button.onclick=async()=>{
+      const team=await ensureDraftAssignees(current);if(!team||state!==current||!dialog().open)return;
+      const me=team.find(p=>p.email?.toLowerCase()===(root.dataset.currentEmail||'').toLowerCase());
+      window.NextAiPeopleChoices?.open({trigger:button,title:'Assigned to',choices:team,selected:current.draftPeople||[],clearLabel:'Reset to Me',resetSelection:me?[me.id]:[],onChange:(selected,{reset=false}={})=>{
+        if(state!==current)throw Error('The task changed. Reopen Assigned to.');
+        if(!selected.length||reset){current.draftPeople=me?[me.id]:[];current.draftSynthetic=true;current.draftExplicit=false;}
+        else{current.draftPeople=selected;current.draftSynthetic=false;current.draftExplicit=true;}
+        paintDraftAssignment(current,team);return {selected:current.draftPeople};
+      }});
+    };
+    const due=$('[data-thread-due]'),date=$('[data-thread-draft-date]');delete due.dataset.reviewId;delete due.dataset.dueUrl;date.hidden=true;date.querySelector('input').value=current.draftDue||'';
+    due.querySelector('span').textContent=current.draftDue?'Due '+current.draftDue:'Due date';due.onclick=()=>{date.hidden=!date.hidden;due.setAttribute('aria-expanded',String(!date.hidden));if(!date.hidden)date.querySelector('input').focus();};date.querySelector('input').onchange=event=>{current.draftDue=event.target.value;due.querySelector('span').textContent=current.draftDue?'Due '+current.draftDue:'Due date';date.hidden=true;due.setAttribute('aria-expanded','false');};
+    const team=await ensureDraftAssignees(current);if(!team||state!==current||generation!==draftMemberGeneration)return;
   }
-  async function updateDraftAudience(){
-    const current=state;if(!current||current.huddleFinalize||current.currentReview||current.messageType==='PRIVATE_NOTE'||globalScope()){$('[data-draft-audience]')?.setAttribute('hidden','');return;}
-    const requestedUrl=current.general?current.generalMembersUrl:api('/members'),team=await members();if(state!==current||current.currentReview||requestedUrl!==(state.general?state.generalMembersUrl:api('/members')))return;
-    const root=$('#thread-management'),field=$('textarea',view().start),actor=(root.dataset.currentEmail||'').toLowerCase();
-    const handles=[...field.value.matchAll(/(?:^|\s)@([A-Za-z0-9._-]+)/g)].map(m=>m[1].toLowerCase());
-    const mentioned=team.filter(p=>p.email?.toLowerCase()!==actor&&handles.includes(p.handle?.toLowerCase()));
-    const chosen=current.draftExplicit?team.filter(p=>(current.draftPeople||[]).includes(p.id)):mentioned;
-    if(!current.draftExplicit)$('[data-thread-assignees]',root).textContent=chosen.map(p=>p.name||p.email).join(', ')||'You';
-    let notice=$('[data-draft-audience]',root);if(!notice){notice=document.createElement('p');notice.dataset.draftAudience='';notice.className='thread-draft-audience';notice.setAttribute('role','status');root.append(notice);}
-    const others=[...chosen,...mentioned].filter(p=>p.email?.toLowerCase()!==actor);
-    notice.textContent=others.length?'Selected or mentioned teammates will be notified.':'Assigned to you. Nobody else will be notified. ';
-    if(!others.length){const add=document.createElement('button');add.type='button';add.className='text-button';add.textContent='Add @people to inform teammates';add.onclick=()=>{field.focus();field.setRangeText((field.value&&!/\s$/.test(field.value)?' ':'')+'@',field.value.length,field.value.length,'end');showMentions(field);};notice.append(add);}
-    notice.hidden=Boolean(current.generalPersonal&&!current.generalAccount);
-  }
+  async function updateDraftAudience(){const current=state;if(current&&!current.currentReview)await ensureDraftAssignees(current);}
   function draftData(form){
     const data=new FormData(form);data.set('title',state.draftTitle??state.label);data.set('dueDate',state.draftDue||'');
     for(const person of state.draftPeople||[])data.append('people',person);
@@ -204,10 +248,10 @@
     if(form.dataset.saving)return;const current=state,error=$('[data-thread-title-error]');
     if(!current.draftTitle?.trim()){error.textContent='Enter a subject.';error.hidden=false;$('#thread-title-input').focus();return;}
     if(current.generalPersonal&&!current.generalAccount){error.textContent='Choose an account.';error.hidden=false;$('#thread-new-account select').focus();return;}
-    form.dataset.saving='true';const submit=$('[type=submit]',form),accountPicker=$('#thread-new-account select');submit.disabled=true;accountPicker.disabled=true;
+    form.dataset.saving='true';const submit=$('[type=submit]',form),accountPicker=$('#thread-new-account select');submit.disabled=true;accountPicker.disabled=true;accountPicker.dispatchEvent(new Event('platform-choice-sync'));
     const data=draftData(form);data.set('description',data.get('message')||'');if(current.generalPersonal){data.set('account',current.generalAccount);if(current.generalStore)data.set('store',current.generalStore);}
     try{const response=await fetch(current.generalAction,{method:'POST',body:data,headers:{Accept:'application/json'}});const result=await response.json().catch(()=>({}));if(state!==current)return;if(!response.ok)throw Error(result.error||'The task could not be saved. Your draft is still here.');if(typeof result.url!=='string'||!/^\/app\/collaboration(?:\?|$)/.test(result.url))throw Error('Task saved. Open Collaborate to find it.');location.assign(result.url);}
-    catch(ex){if(state===current){error.textContent=ex.message;error.hidden=false;}}finally{delete form.dataset.saving;submit.disabled=false;accountPicker.disabled=false;}
+    catch(ex){if(state===current){error.textContent=ex.message;error.hidden=false;}}finally{delete form.dataset.saving;submit.disabled=false;accountPicker.disabled=false;accountPicker.dispatchEvent(new Event('platform-choice-sync'));}
   }
   window.openGeneralTask=button=>{
     clearDrafts();
@@ -222,7 +266,7 @@
       $('#thread-record-type').textContent=personal?(option?.dataset.name||'All accounts'):(context?.dataset.accountName||'Selected account');$('#thread-record-context').textContent='';$('#thread-record-badges').replaceChildren();$('#thread-parent-link').hidden=true;
       if(personal){state.generalMembersUrl=state.generalAccount?'/app/collaboration/personal/members?'+new URLSearchParams({account:state.generalAccount}):null;renderDraftManagement();}};
     picker.hidden=!personal||Boolean(account);if(personal)$$('[data-collaboration-account]:not([data-collaboration-store])',personal).filter(b=>b.dataset.collaborationAccount).forEach(b=>select.append(new Option(b.dataset.name,b.dataset.collaborationAccount)));
-    select.value=account;select.onchange=()=>{clearDrafts();state.draftDue='';state.generalAccount=select.value;state.generalStore='';state.draftPeople=[];state.draftExplicit=false;updateAccount();};
+    select.value=account;window.NextAiPlatformControls?.enhance(picker);select.dispatchEvent(new Event('platform-choice-sync'));select.onchange=()=>{clearDrafts();state.draftDue='';state.generalAccount=select.value;state.generalStore='';state.draftPeople=[];state.draftExplicit=false;state.draftInitialized=false;state.draftSynthetic=true;updateAccount();select.dispatchEvent(new Event('platform-choice-sync'));};
     dialog().dataset.general='true';updateAccount();view().start.reset();showNewConversation();$('button[type=submit]',view().start).setAttribute('aria-label','Create task');dialog().showModal();$('#thread-title-input').focus();
   };
   window.openHuddleTask=config=>{
@@ -285,27 +329,22 @@
     }catch(error){alert(error.message);}finally{button.disabled=false;}
   };
   async function renderManagement(review){
-    const root=$('#thread-management');if(!root)return;prepareAssignmentOverlay(root);updateAssignment(review);
-    $('[data-thread-draft-date]',root).hidden=true;
-    const close=$('.conversation-close-button',root);if(close)close.hidden=false;
-    if(globalScope()){root.hidden=!state.canCollaborate||review.status!=='ACTIVE';return;}
-    const assigned=(review.assigneeEmail||'').toLowerCase().split(',').map(value=>value.trim()).includes((root.dataset.currentEmail||'').toLowerCase());
+    const root=$('#thread-management');if(!root)return;updateAssignment(review);const dueHost=prepareDuePlacement();
+    $('[data-thread-draft-date]').hidden=true;const close=$('.conversation-close-button',root);if(close)close.hidden=false;
+    const assigned=(review.assigneeEmail||'').toLowerCase().split(',').map(x=>x.trim()).includes((root.dataset.currentEmail||'').toLowerCase());
     const statusIcon=$('#thread-status-icon');if(statusIcon){statusIcon.src=window.NextAiIcons.source(review.status==='ACTIVE'&&assigned?'collaboration-assigned-red':review.messageCount>0?'collaboration-blue':'collaboration-no-message-gray');statusIcon.alt=assigned?'Assigned to you':review.messageCount>0?'Active conversation':'No messages';}
-    const dueButton=$('[data-thread-due]');if(dueButton){dueButton.onclick=null;dueButton.removeAttribute('aria-expanded');}
-    window.CollaborationTaskDates?.prepare(review);
-    if(state.personalContext){const due=$('[data-thread-due]');if(due)due.dataset.dueUrl=api('/reviews/'+review.id+'/due-date');}
-    root.hidden=!state.canCollaborate||review.status!=='ACTIVE'||state.messageType==='PRIVATE_NOTE';if(root.hidden)return;
-    const label=$('[data-thread-assignees]',root);label.textContent=review.assigneeName||'Unassigned';label.classList.toggle('unassigned',!review.assigneeEmail);
-    $('[data-thread-assign-self]',root).onclick=event=>window.assignConversationToMe(review.id,root.dataset.currentEmail,event.currentTarget);
-    const options=$('[data-thread-assignment-options]',root);options.replaceChildren();
-    const emails=new Set((review.assigneeEmail||'').toLowerCase().split(',').map(x=>x.trim()));
-    for(const person of await members()){if(state?.currentReviewId!==review.id)return;const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=person.id;input.checked=emails.has(person.email.toLowerCase());label.append(input,document.createTextNode(person.name));options.append(label);}
-    $('[data-thread-save-assignment]',root).onclick=async event=>{
-      const button=event.currentTarget,error=$('[data-thread-management-error]',root);button.disabled=true;error.textContent='';
-      try{await saveAssignment(review.id,$$('input:checked',options).map(input=>input.value));$('details',root).open=false;await loadConversation(review.id);}
-      catch(ex){error.textContent=ex.message;}finally{button.disabled=false;}
-    };
+    const due=$('[data-thread-due]');due.onclick=null;due.removeAttribute('aria-expanded');window.CollaborationTaskDates?.prepare(review);if(state.personalContext)due.dataset.dueUrl=api('/reviews/'+review.id+'/due-date');
+    root.hidden=!state.canCollaborate||review.status!=='ACTIVE'||state.messageType==='PRIVATE_NOTE';dueHost.hidden=root.hidden||globalScope();
+    const button=assignmentButton();button.hidden=root.hidden||globalScope();button.onclick=null;
+    if(button.hidden)return;
+    button.dataset.assignReview='';button.dataset.reviewId=review.id;button.dataset.assignmentUrl=api('/reviews/'+review.id+'/assignees');button.dataset.assignedEmails=review.assigneeEmail||'';
+    const current=state,team=await members();if(state!==current||state.currentReviewId!==review.id)return;
+    const emails=new Set((review.assigneeEmail||'').toLowerCase().split(',').map(x=>x.trim()));window.NextAiPeopleChoices?.paintTrigger(button,team.filter(p=>emails.has(p.email?.toLowerCase())));
   }
+  window.addEventListener('collaboration-assignment-updated',event=>{
+    const {review,selectedPeople}=event.detail||{};if(!review||state?.currentReviewId!==review.id||!dialog()?.open)return;
+    state.currentReview=review;updateAssignment(review);window.NextAiPeopleChoices?.paintTrigger(assignmentButton(),selectedPeople);
+  });
   function decorateRecordConversationButton(button){
     if(!button)return;
     const formatCount=count=>count>999?'999+':String(count);
@@ -379,7 +418,7 @@
     return !state.currentReview&&!!(state.draftDue||state.draftExplicit);
   }
   async function requestThreadClose(){
-    if(closingDraft||[view().start,view().reply].some(form=>form?.dataset.saving))return;
+    if(closingDraft||state?.assignmentPending||[view().start,view().reply].some(form=>form?.dataset.saving))return;
     if(state?.huddleFinalize){state.huddleFinalize.remember({title:$('#thread-title-input').value,people:state.draftPeople,due:state.draftDue});dialog().close();return;}
     if(!hasUnsentDraft()){dialog().close();return;}
     closingDraft=true;const focus=document.activeElement;
@@ -491,11 +530,31 @@
       added.forEach(button=>window.prepareRecordCollaboration(button));
     }).observe(document.body,{childList:true,subtree:true});
     $$('[data-collaboration-composer]').forEach(field=>{wireComposer(field);wireEnterToSend(field,field.closest('form'));});wireAttachments();$$('[data-thread-tab]').forEach(button=>button.addEventListener('click',()=>selectTab(button.dataset.threadTab)));
-    $$('.collaboration-composer').forEach(form=>form.addEventListener('submit',event=>{const field=$('textarea',form),files=$('input[type=file]',form)?.files;if(form===view().start){if(state?.general){event.preventDefault();sendGeneral(form);return;}if(!state.draftTitle?.trim()){event.preventDefault();const error=$('[data-thread-title-error]');error.textContent='Enter a subject.';error.hidden=false;$('#thread-title-input').focus();return;}form.elements.title.value=state.draftTitle;$$('[data-draft-field]',form).forEach(n=>n.remove());for(const [name,value] of [['dueDate',state.draftDue||''],...(state.draftPeople||[]).map(id=>['people',id])]){const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;input.dataset.draftField='';form.append(input);}}if(!event.submitter?.name&&!field.value.trim()&&!files?.length){event.preventDefault();field.focus();return;}if(globalScope()||state?.personalContext||form===view().start||form===view().reply){event.preventDefault();sendGlobal(form,event.submitter);}}));
+    $$('.collaboration-composer').forEach(form=>form.addEventListener('submit',async event=>{
+      event.preventDefault();if(form.dataset.saving||form.dataset.preparing||state?.assignmentPending)return;
+      const current=state,field=$('textarea',form),files=$('input[type=file]',form)?.files;
+      if(form===view().start){
+        form.dataset.preparing='true';
+        try{
+          if(current.messageType!=='PRIVATE_NOTE'&&!globalScope()){const team=await ensureDraftAssignees(current);if(!team||state!==current||!dialog().open)return;}
+          if(state!==current||!dialog().open)return;
+          if(current.general){await sendGeneral(form);return;}
+          if(!current.draftTitle?.trim()){const error=$('[data-thread-title-error]');error.textContent='Enter a subject.';error.hidden=false;$('#thread-title-input').focus();return;}
+          form.elements.title.value=current.draftTitle;$$('[data-draft-field]',form).forEach(n=>n.remove());
+          for(const [name,value] of [['dueDate',current.draftDue||''],...(current.draftPeople||[]).map(id=>['people',id])]){const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;input.dataset.draftField='';form.append(input);}
+          if(!event.submitter?.name&&!field.value.trim()&&!files?.length){field.focus();return;}
+          await sendGlobal(form,event.submitter);
+        }catch(ex){const error=$('[data-thread-title-error]');error.textContent=ex.message;error.hidden=false;}
+        finally{delete form.dataset.preparing;}
+        return;
+      }
+      if(!event.submitter?.name&&!field.value.trim()&&!files?.length){field.focus();return;}
+      await sendGlobal(form,event.submitter);
+    }));
     $$('[data-thread-dialog-close]').forEach(button=>button.addEventListener('click',requestThreadClose));
     dialog()?.addEventListener('cancel',event=>{event.preventDefault();requestThreadClose();});
-    const registerOutsideClose=()=>window.NextAiDialogs?.registerDismissal(dialog(),{canDismiss:()=>state?.mode==='PERSISTENT'&&!hasUnsentDraft()&&!closingDraft&&!state?.huddleFinalize&&![view().start,view().reply].some(form=>form?.dataset.saving),close:requestThreadClose,opener:()=>state?.trigger});if(window.NextAiDialogs)registerOutsideClose();else window.addEventListener('nextai-dialogs-ready',registerOutsideClose,{once:true});
-    dialog()?.addEventListener('close',()=>{$$('[data-mention-ready]',dialog()).forEach(closeMentionMenu);clearDrafts();if(state?.trigger?.isConnected)state.trigger.focus({preventScroll:true});if(state?.personalContext||state?.general)window.dispatchEvent(new Event('personal-collaboration-updated'));});
+    const registerOutsideClose=()=>window.NextAiDialogs?.registerDismissal(dialog(),{canDismiss:()=>state?.mode==='PERSISTENT'&&!hasUnsentDraft()&&!closingDraft&&!state?.huddleFinalize&&!state?.assignmentPending&&![view().start,view().reply].some(form=>form?.dataset.saving),close:requestThreadClose,opener:()=>state?.trigger});if(window.NextAiDialogs)registerOutsideClose();else window.addEventListener('nextai-dialogs-ready',registerOutsideClose,{once:true});
+    dialog()?.addEventListener('close',()=>{window.NextAiPeopleChoices?.close();$$('[data-mention-ready]',dialog()).forEach(closeMentionMenu);clearDrafts();if(state?.trigger?.isConnected)state.trigger.focus({preventScroll:true});if(state?.personalContext||state?.general)window.dispatchEvent(new Event('personal-collaboration-updated'));});
     dialog()?.addEventListener('click',event=>{if(event.target===event.currentTarget)requestThreadClose();});
     const auto=$('[data-thread-autopen="true"]');if(auto)setTimeout(()=>window.openCollaborationReview(auto),80);
     connectHuddles();

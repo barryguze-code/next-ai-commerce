@@ -17,4 +17,4 @@
 <div class="personal-result-controls"><p role="status" id="personal-status">Loading your assignments…</p><label class="personal-initial-count" title="Saved for your user on this browser">Show first <input id="personal-size" type="number" min="1" max="50" value="5" aria-label="Show first tasks"> tasks <small id="personal-size-saved" role="status"></small></label></div>
 <div class="personal-table-groups" id="personal-columns"></div></section>
 <form hidden method="post" id="personal-form" th:action="@{/app/collaboration/personal/position}"></form>
-</main><div th:replace="~{fragments/collaboration-runtime :: body}"></div><div th:replace="~{fragments/collaboration-assignment :: choices}"></div><script defer src="/js/collaboration-assignment.js?v=25" th:src="@{/js/collaboration-assignment.js(v=${buildVersion})}"></script></body></html>
+</main><div th:replace="~{fragments/collaboration-runtime :: body}"></div></body></html>

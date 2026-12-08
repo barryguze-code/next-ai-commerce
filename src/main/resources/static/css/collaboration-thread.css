@@ -139,5 +139,42 @@ html[data-theme="dark"] #contextual-thread-dialog .thread-subject-editor input{b
 
 /* Dialog-owned top-layer suggestions escape the composer/footer clipping boundary. */
 .mention-menu[popover]{position:fixed;inset:auto;margin:0;box-sizing:border-box;overscroll-behavior:contain}
-.mention-menu button>span{position:relative;overflow:hidden}
-.mention-menu button>span>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.mention-menu .mention-avatar{position:relative;overflow:hidden}
+.mention-menu .mention-avatar>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+
+/* One shared photo-choice surface for assignees, draft people and filter values. */
+.assignment-choices{position:fixed;inset:auto;margin:0;width:270px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--white,#fff);color:var(--ink);box-shadow:0 10px 35px #172e4c26;font:inherit;font-size:.8rem}
+.assignment-choices header,.assignment-choices footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.assignment-choices header{margin-bottom:10px}.assignment-choices header strong{font-size:.8rem}
+.assignment-choices button{font:inherit;cursor:pointer;border:0;background:transparent;color:#2e6be6;padding:5px}
+.assignment-choices input[type=search]{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:transparent;color:inherit}
+.assignment-people{max-height:220px;overflow:auto;margin:8px 0}
+.assignment-people label{display:flex;align-items:center;gap:9px;padding:9px 6px;border-radius:7px;cursor:pointer}.assignment-people label:hover{background:#2e6be610}.assignment-people label[hidden]{display:none}
+.assignment-people input{accent-color:#2e6be6;width:15px;height:15px}
+.assignment-choices footer{border-top:1px solid var(--line);padding-top:8px}
+.assignment-choices .primary-button{background:#2e6be6;color:white;padding:7px 16px;border-radius:8px}
+.assignment-choices [data-assignment-error]{color:#c43144;font-size:.72rem}
+
+.assignment-people .assignment-person-option{position:relative;display:flex;align-items:center;gap:9px;border:1px solid transparent;border-radius:9px;padding:7px;cursor:pointer}
+.assignment-people .assignment-person-option[data-selected=true]{border-color:var(--ui-action-line);background:var(--ui-action-soft)}
+.assignment-people .assignment-person-option:focus-within{outline:2px solid var(--blue);outline-offset:1px}
+.assignment-people .assignment-person-option>input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%)}
+.assignment-person-name{color:var(--ink);font-size:13px}
+
+.assignment-person-avatar{display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border:1px solid var(--line);border-radius:50%;overflow:hidden;background:var(--ui-action-soft);color:var(--ui-action-text);font-size:11px;font-weight:600}
+.assignment-person-avatar img{width:100%;height:100%;object-fit:cover}
+.assignment-choices{max-width:calc(100vw - 24px);overflow:auto}
+.people-choice-trigger{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 6px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+.people-choice-trigger:is(:hover,:focus-visible){border-color:var(--ui-action-line);background:var(--ui-action-soft)}
+.people-choice-chips{display:inline-flex;align-items:center;gap:4px;min-width:0}
+
+#contextual-thread-dialog .thread-status-line{margin-bottom:8px;min-height:18px}
+#contextual-thread-dialog .thread-subject-line{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;min-width:0}
+#contextual-thread-dialog .thread-subject-text{flex:1 1 240px;min-width:0;max-width:40ch}
+#contextual-thread-dialog .thread-subject-editor input{font-size:14px;font-weight:600;line-height:20px;min-height:40px;box-sizing:border-box;width:100%}
+#contextual-thread-dialog .thread-due-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%}
+#contextual-thread-dialog .thread-due-controls [data-thread-draft-date]{max-width:100%}
+#contextual-thread-dialog .thread-due-controls [data-thread-draft-date] input{min-width:0;max-width:100%}
+#contextual-thread-dialog #thread-account-logo{width:43px;height:43px;object-fit:contain;background:transparent;border:0}
+#contextual-thread-dialog[data-general=true] .thread-record{grid-template-columns:43px minmax(0,1fr);gap:12px}
+#contextual-thread-dialog #thread-new-account{display:grid;gap:5px;max-width:40ch;margin-top:8px}

@@ -120,11 +120,12 @@ html[data-theme=dark] #personal-queue [data-priority-number]{color:var(--ink)}
 #personal-queue :is(.personal-people-trigger,.assignment-trigger){display:inline-flex;align-items:center;gap:6px;padding:4px 6px;min-width:0;max-width:100%;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
 #personal-queue :is(.personal-people-trigger,.assignment-trigger):is(:hover,:focus-visible){border-color:var(--ui-action-line);background:var(--ui-action-soft)}
 #personal-queue .personal-person-chips{display:inline-flex;align-items:center;gap:4px;min-width:0}
-#personal-queue .personal-person-chip,.assignment-person-avatar{display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border:1px solid var(--line);border-radius:50%;overflow:hidden;background:var(--ui-action-soft);color:var(--ui-action-text);font-size:11px;font-weight:600}
-#personal-queue .personal-person-chip img,.assignment-person-avatar img{width:100%;height:100%;object-fit:cover}
+#personal-queue .personal-person-chip{display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border:1px solid var(--line);border-radius:50%;overflow:hidden;background:var(--ui-action-soft);color:var(--ui-action-text);font-size:11px;font-weight:600}
+#personal-queue .personal-person-chip img{width:100%;height:100%;object-fit:cover}
 #personal-queue .personal-people-chevron{color:var(--muted);font-size:12px}
-.assignment-people .assignment-person-option{position:relative;display:flex;align-items:center;gap:9px;border:1px solid transparent;border-radius:9px;padding:7px;cursor:pointer}
-.assignment-people .assignment-person-option[data-selected=true]{border-color:var(--ui-action-line);background:var(--ui-action-soft)}
-.assignment-people .assignment-person-option:focus-within{outline:2px solid var(--blue);outline-offset:1px}
-.assignment-people .assignment-person-option>input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%)}
-.assignment-person-name{color:var(--ink);font-size:13px}
+
+#personal-queue .table-standard-search{width:var(--collaboration-tab-width,350px);max-width:100%;flex:0 1 var(--collaboration-tab-width,350px)}
+#personal-queue .personal-filter-choice{width:100%;justify-content:space-between}
+#personal-queue :is(.personal-resource-cell,.personal-resource-heading){width:32px;min-width:32px;max-width:32px;text-align:center;padding-inline:4px}
+#personal-queue .personal-resource-cell svg{width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#personal-queue .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
